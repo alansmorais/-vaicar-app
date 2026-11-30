@@ -3,6 +3,7 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { authApi } from '../../api/auth.js';
 import { storageApi } from '../../api/storage.js';
+import { setAuthToken } from '../../api/client.js';
 import { processImageFile } from '../../utils/imageUtils.js';
 import { zones } from '../../../../shared/src/tokens.js';
 import {
@@ -293,6 +294,8 @@ export const DriverRegisterPage: React.FC = () => {
     try {
       // 1. Create Firebase Auth user
       const fbUser = await registerEmailPassword(email.trim(), password);
+      // Set the verified Firebase ID token before any protected upload/API call.
+      setAuthToken(await fbUser.getIdToken());
 
       // 2. Upload photo
       let finalPhotoUrl = photoData;

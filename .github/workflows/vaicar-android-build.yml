@@ -3,10 +3,10 @@ name: VaiCar native Android build
 on:
   push:
     branches: [vaicar-next]
-    paths: ["app/**", "*.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/vaicar-android-build.yml"]
+    paths: ["app/**", "api/src/routes/auth.ts", "api/src/services/jwt.ts", "*.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/vaicar-android-build.yml"]
   pull_request:
     branches: [vaicar-next]
-    paths: ["app/**", "*.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/vaicar-android-build.yml"]
+    paths: ["app/**", "api/src/routes/auth.ts", "api/src/services/jwt.ts", "*.gradle.kts", "settings.gradle.kts", "gradle.properties", ".github/workflows/vaicar-android-build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,12 @@ jobs:
 
       - name: Build independent debug APKs (Passenger + Driver)
         run: gradle --no-daemon :app:assemblePassengerDebug :app:assembleDriverDebug
+
+      # Release variants are assembled unsigned in CI to catch release-only build
+      # problems. Signing is intentionally kept out of CI until a protected
+      # release keystore is configured.
+      - name: Validate release variants (unsigned)
+        run: gradle --no-daemon :app:assemblePassengerRelease :app:assembleDriverRelease
 
       - name: Package and verify APK manifests & checksums
         run: |

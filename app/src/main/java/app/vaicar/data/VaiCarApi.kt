@@ -92,6 +92,8 @@ interface VaiCarApi {
     @GET("api/v1/auth/me")
     suspend fun me(): ApiEnvelope<ProfilePayload>
 
+    // Registration requires the authenticated session token. The API accepts
+    // either a verified Firebase ID token (web) or VaiCar server JWT (native app).
     @POST("api/v1/auth/register-passenger")
     suspend fun registerPassenger(@Body request: RegisterPassengerRequest): ApiEnvelope<RegisterResponseData>
 
