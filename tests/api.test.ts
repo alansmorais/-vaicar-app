@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import request from 'supertest';
 import { app } from '../api/src/server.js';
 import {
@@ -1296,15 +1296,29 @@ describe('VaiCar Platform - API Automated Tests', () => {
     });
 
     it('geocodes addresses across neighboring cities without forcing Sao Sebastiao', async () => {
-      const res = await request(app)
-        .post('/api/v1/maps/geocode')
-        .send({ address: 'Praia Martim de Sa, Caraguatatuba, SP' });
+      // Keep this test deterministic: geocoding providers are external services
+      // and may rate-limit CI. The fixture represents a valid Caraguatatuba result.
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify([{
+          display_name: 'Praia Martim de Sá, Caraguatatuba, São Paulo, Brasil',
+          lat: '-23.6200',
+          lon: '-45.3900',
+        }]), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      );
 
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.lat).toBeDefined();
-      expect(res.body.data.lng).toBeDefined();
-      expect(res.body.data.address).not.toContain('São Sebastião');
+      try {
+        const res = await request(app)
+          .post('/api/v1/maps/geocode')
+          .send({ address: 'Praia Martim de Sa, Caraguatatuba, SP' });
+
+        expect(res.status).toBe(200);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.lat).toBe(-23.62);
+        expect(res.body.data.lng).toBe(-45.39);
+        expect(res.body.data.address).not.toContain('São Sebastião');
+      } finally {
+        fetchMock.mockRestore();
+      }
     });
   });
 
