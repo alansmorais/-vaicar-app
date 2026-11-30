@@ -3,6 +3,7 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.js';
 import { authApi } from '../../api/auth.js';
 import { storageApi } from '../../api/storage.js';
+import { setAuthToken } from '../../api/client.js';
 import { isValidEmail, isValidWhatsApp } from '../../../../shared/src/validation.js';
 import { processImageFile } from '../../utils/imageUtils.js';
 import { User, Phone, Mail, Camera, ShieldCheck, AlertCircle, CheckCircle2, ArrowRight, Gift } from 'lucide-react';
@@ -108,6 +109,8 @@ export const PassengerRegisterPage: React.FC = () => {
     try {
       // 1. Create Firebase Auth user
       const fbUser = await registerEmailPassword(email.trim(), password);
+      // Set the verified Firebase ID token synchronously before any protected upload/API call.
+      setAuthToken(await fbUser.getIdToken());
 
       // 2. Upload photo via API
       let finalPhotoUrl = photoData;
