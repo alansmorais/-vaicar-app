@@ -160,9 +160,10 @@ fun RoleAppHost() {
             VaiCarAuthCard(
                 appTitle = "VaiCar Passageiro",
                 subtitle = "Mobilidade inteligente em São Sebastião",
-                registerPath = "/register/passenger",
+                registerPath = "/passenger/register",
                 registerButtonLabel = "Criar conta de passageiro",
                 accentColor = VaiCarColors.Emerald,
+                appRole = "passenger",
                 onAuthenticated = { loaded ->
                     profile = loaded
                     passenger = loaded.passenger

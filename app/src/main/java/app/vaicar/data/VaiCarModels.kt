@@ -35,6 +35,57 @@ data class ResetPasswordResponse(
     val error: ApiErrorPayload? = null
 )
 
+data class CheckAccountRequest(val email: String)
+data class CheckAccountData(
+    val email: String? = null,
+    val existsInFirestore: Boolean = false,
+    val hasFirebaseAuth: Boolean = false,
+    val hasPasswordProvider: Boolean = false,
+    val isUidLinked: Boolean = false,
+    val role: String? = null,
+    val name: String? = null,
+    val needsMigration: Boolean = false
+)
+
+data class RequestPinRequest(val destination: String, val type: String = "passenger")
+data class RequestPinData(
+    val message: String? = null,
+    val destination: String? = null,
+    val emailDelivered: Boolean = false
+)
+
+data class MigrateAccountRequest(
+    val email: String,
+    val pin: String,
+    val password: String
+)
+
+data class MigrateAccountData(
+    val message: String? = null,
+    val uid: String? = null,
+    val email: String? = null,
+    val customToken: String? = null,
+    val role: String? = null
+)
+
+data class RolePinAuthRequest(
+    val email: String? = null,
+    val phone: String? = null,
+    val password: String? = null,
+    val verificationCode: String? = null
+)
+
+data class RolePinAuthResponse(
+    val success: Boolean = false,
+    val token: String? = null,
+    val passenger: PassengerProfileDto? = null,
+    val driver: DriverProfileDto? = null,
+    val codeSent: Boolean = false,
+    val emailSent: Boolean = false,
+    val message: String? = null,
+    val error: ApiErrorPayload? = null
+)
+
 data class LoginResponse(
     val success: Boolean = false,
     val token: String? = null,

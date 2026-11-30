@@ -24,6 +24,8 @@ interface AuthContextType {
   adminLogin: (email: string, pass: string) => Promise<void>;
   registerEmailPassword: (email: string, pass: string) => Promise<FirebaseUser>;
   migrateAccount: (email: string, pin: string, pass: string) => Promise<void>;
+  requestRolePin: (identifier: string, role: 'passenger' | 'driver') => Promise<{ codeSent?: boolean; emailSent?: boolean; message: string }>;
+  loginWithPin: (identifier: string, pin: string, role: 'passenger' | 'driver') => Promise<void>;
   forgotPassword: (email: string) => Promise<{ message: string; emailDelivered: boolean }>;
   resetPassword: (email: string, pin: string, pass: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -204,18 +206,128 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const migrateAccount = useCallback(async (email: string, pin: string, pass: string) => {
     setLoading(true);
+    const normalized = email.trim().toLowerCase();
     try {
-      const res = await authApi.migrateAccount({ email: email.trim(), pin: pin.trim(), password: pass });
+      const res = await authApi.migrateAccount({ email: normalized, pin: pin.trim(), password: pass });
       const customToken = res?.customToken || (res as any)?.data?.customToken;
+      // Establish server-authoritative JWT session immediately using the newly activated password.
+      try {
+        await loginEmailPassword(normalized, pass);
+        return;
+      } catch (loginErr) {
+        console.warn('[AuthContext] Post-migration login fallback to customToken:', loginErr);
+      }
       if (customToken && typeof customToken === 'string') {
         const cred = await signInWithCustomToken(auth, customToken);
         const token = await cred.user.getIdToken(true);
-        await fetchBackendProfile(token, cred.user.uid, cred.user.email || email);
+        await fetchBackendProfile(token, cred.user.uid, cred.user.email || normalized);
+      } else {
+        throw new Error('Conta ativada, mas não foi possível iniciar a sessão automaticamente. Faça login com seu e-mail e nova senha.');
       }
     } finally {
       setLoading(false);
     }
-  }, [fetchBackendProfile]);
+  }, [fetchBackendProfile, loginEmailPassword]);
+
+  const requestRolePin = useCallback(async (identifier: string, targetRole: 'passenger' | 'driver') => {
+    const trimmed = identifier.trim();
+    const isEmail = trimmed.includes('@');
+    const payload = isEmail ? { email: trimmed.toLowerCase() } : { phone: trimmed };
+    const res = targetRole === 'driver'
+      ? await authApi.driverAuth(payload)
+      : await authApi.passengerAuth(payload);
+    const data = (res as any)?.data || res;
+    return {
+      codeSent: Boolean(data?.codeSent ?? res?.codeSent ?? true),
+      emailSent: Boolean(data?.emailSent ?? res?.emailSent ?? true),
+      message: data?.message || res?.message || 'Código PIN de 6 dígitos enviado para o e-mail cadastrado.',
+    };
+  }, []);
+
+  const loginWithPin = useCallback(async (identifier: string, pin: string, targetRole: 'passenger' | 'driver') => {
+    setLoading(true);
+    try {
+      const trimmed = identifier.trim();
+      const isEmail = trimmed.includes('@');
+      const payload = {
+        ...(isEmail ? { email: trimmed.toLowerCase() } : { phone: trimmed }),
+        verificationCode: pin.trim(),
+      };
+      const res = targetRole === 'driver'
+        ? await authApi.driverAuth(payload)
+        : await authApi.passengerAuth(payload);
+
+      const token = res?.token || (res as any)?.data?.token;
+      if (!token || typeof token !== 'string') {
+        throw new Error('Servidor não retornou token de autenticação válido para o PIN informado.');
+      }
+      setAuthToken(token);
+
+      const fallbackDriver = (res as any)?.driver || (res as any)?.data?.driver || null;
+      const fallbackPassenger = (res as any)?.passenger || (res as any)?.data?.passenger || null;
+
+      try {
+        const me = await authApi.getMe();
+        const meUser = me?.user || (me as any)?.data?.user || null;
+        const mePassenger = me?.passenger || (me as any)?.data?.passenger || fallbackPassenger;
+        const meDriver = me?.driver || (me as any)?.data?.driver || fallbackDriver;
+        const meIsAdmin = Boolean(me?.isAdmin || (me as any)?.data?.isAdmin || meUser?.role === 'admin' || meUser?.isAdmin);
+
+        const resolvedProfile: UserProfile | null = meUser || (meDriver
+          ? {
+              uid: meDriver.uid,
+              email: meDriver.email,
+              displayName: meDriver.name,
+              role: 'driver',
+              isDriver: true,
+              isPassenger: Boolean(mePassenger),
+              photoUrl: meDriver.photoUrl,
+              whatsapp: meDriver.whatsapp,
+              createdAt: meDriver.createdAt || new Date().toISOString(),
+              updatedAt: meDriver.updatedAt || new Date().toISOString(),
+            }
+          : mePassenger
+            ? {
+                uid: mePassenger.uid,
+                email: mePassenger.email,
+                displayName: mePassenger.name,
+                role: 'passenger',
+                isPassenger: true,
+                photoUrl: mePassenger.photoUrl,
+                whatsapp: mePassenger.whatsapp,
+                createdAt: mePassenger.createdAt || new Date().toISOString(),
+                updatedAt: mePassenger.updatedAt || new Date().toISOString(),
+              }
+            : null);
+
+        setProfile(resolvedProfile);
+        setPassenger(mePassenger);
+        setDriver(meDriver);
+        setIsAdmin(meIsAdmin);
+      } catch (meErr) {
+        console.warn('[AuthContext] PIN login /me fallback:', meErr);
+        setPassenger(fallbackPassenger);
+        setDriver(fallbackDriver);
+        const source = fallbackDriver || fallbackPassenger;
+        if (source) {
+          setProfile({
+            uid: source.uid,
+            email: source.email,
+            displayName: source.name,
+            role: fallbackDriver ? 'driver' : 'passenger',
+            isDriver: Boolean(fallbackDriver),
+            isPassenger: Boolean(fallbackPassenger),
+            photoUrl: source.photoUrl,
+            whatsapp: source.whatsapp,
+            createdAt: source.createdAt || new Date().toISOString(),
+            updatedAt: source.updatedAt || new Date().toISOString(),
+          });
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const forgotPassword = useCallback(async (email: string) => {
     setLoading(true);
@@ -278,15 +390,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const effectiveUser = useMemo<FirebaseUser | null>(() => {
     if (user) return user;
-    if (!profile) return null;
+    const fallbackUid = profile?.uid || driver?.uid || passenger?.uid;
+    if (!fallbackUid) return null;
     return {
-      uid: profile.uid,
-      email: profile.email,
-      displayName: profile.displayName,
-      photoURL: profile.photoUrl || null,
+      uid: fallbackUid,
+      email: profile?.email || driver?.email || passenger?.email || '',
+      displayName: profile?.displayName || driver?.name || passenger?.name || '',
+      photoURL: profile?.photoUrl || driver?.photoUrl || passenger?.photoUrl || null,
       getIdToken: async () => getAuthToken() || '',
     } as unknown as FirebaseUser;
-  }, [user, profile]);
+  }, [user, profile, driver, passenger]);
 
   const role: 'passenger' | 'driver' | 'admin' | null = useMemo(() => {
     if (isAdmin || profile?.role === 'admin') return 'admin';
@@ -308,12 +421,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       adminLogin,
       registerEmailPassword,
       migrateAccount,
+      requestRolePin,
+      loginWithPin,
       forgotPassword,
       resetPassword,
       logout,
       refreshProfile,
     }),
-    [effectiveUser, profile, passenger, driver, isAdmin, role, loading, loginEmailPassword, adminLogin, registerEmailPassword, migrateAccount, forgotPassword, resetPassword, logout, refreshProfile]
+    [effectiveUser, profile, passenger, driver, isAdmin, role, loading, loginEmailPassword, adminLogin, registerEmailPassword, migrateAccount, requestRolePin, loginWithPin, forgotPassword, resetPassword, logout, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

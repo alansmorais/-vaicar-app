@@ -1,6 +1,10 @@
 package app.vaicar
 
+import app.vaicar.data.CheckAccountRequest
 import app.vaicar.data.LoginRequest
+import app.vaicar.data.MigrateAccountRequest
+import app.vaicar.data.RequestPinRequest
+import app.vaicar.data.RolePinAuthRequest
 import app.vaicar.data.RouteRepository
 import app.vaicar.data.UpdateDriverLocationRequest
 import app.vaicar.data.VaiCarApi
@@ -160,5 +164,68 @@ class VaiCarApiAndRoutingTest {
         assertFalse(results.any { it.placeId?.startsWith("loc-") == true })
         assertEquals(true, results[0].inOperationalArea)
         assertEquals(false, results[1].inOperationalArea)
+    }
+
+    @Test
+    fun legacyAccountCheckPinMigrationAndDirectPinAuthWork() = runTest {
+        // 1. Check legacy account needing migration
+        server.enqueue(
+            MockResponse().setBody(
+                """{"success":true,"data":{"email":"antigo@vaicar.app","existsInFirestore":true,"hasFirebaseAuth":false,"role":"driver","name":"Motorista Antigo","needsMigration":true}}"""
+            )
+        )
+        // 2. Request PIN
+        server.enqueue(
+            MockResponse().setBody(
+                """{"success":true,"data":{"message":"PIN enviado para o e-mail cadastrado.","destination":"antigo@vaicar.app","emailDelivered":true}}"""
+            )
+        )
+        // 3. Migrate account
+        server.enqueue(
+            MockResponse().setBody(
+                """{"success":true,"data":{"message":"Conta migrada","uid":"drv-old-1","email":"antigo@vaicar.app","customToken":"ct-1","role":"driver"}}"""
+            )
+        )
+        // 4. Direct PIN login for legacy passenger via WhatsApp phone
+        server.enqueue(
+            MockResponse().setBody(
+                """{"success":true,"token":"jwt-pin-pass","passenger":{"uid":"pass-old-1","name":"Passageiro Antigo","email":"pass.antigo@vaicar.app","whatsapp":"12991112233"},"message":"Passageiro autenticado com sucesso via PIN."}"""
+            )
+        )
+        // 5. Direct PIN login for legacy driver via WhatsApp phone
+        server.enqueue(
+            MockResponse().setBody(
+                """{"success":true,"token":"jwt-pin-drv","driver":{"uid":"drv-old-1","name":"Motorista Antigo","email":"antigo@vaicar.app","whatsapp":"12998887766","status":"APPROVED"},"message":"PIN verificado com sucesso."}"""
+            )
+        )
+
+        val check = api.checkAccount(CheckAccountRequest("antigo@vaicar.app"))
+        assertTrue(check.success)
+        assertTrue(check.data!!.needsMigration)
+        assertEquals("Motorista Antigo", check.data!!.name)
+
+        val pinReq = api.requestPin(RequestPinRequest("antigo@vaicar.app", "driver"))
+        assertTrue(pinReq.success)
+        assertTrue(pinReq.data!!.emailDelivered)
+
+        val mig = api.migrateAccount(MigrateAccountRequest("antigo@vaicar.app", "654321", "NovaSenha123"))
+        assertTrue(mig.success)
+        assertEquals("drv-old-1", mig.data!!.uid)
+
+        val passPin = api.passengerAuth(RolePinAuthRequest(phone = "12991112233", verificationCode = "123456"))
+        assertTrue(passPin.success)
+        assertEquals("jwt-pin-pass", passPin.token)
+        assertEquals("Passageiro Antigo", passPin.passenger?.name)
+
+        val drvPin = api.driverAuth(RolePinAuthRequest(phone = "12998887766", verificationCode = "654321"))
+        assertTrue(drvPin.success)
+        assertEquals("jwt-pin-drv", drvPin.token)
+        assertEquals("APPROVED", drvPin.driver?.status)
+
+        assertEquals("/api/v1/auth/check-account", server.takeRequest().path)
+        assertEquals("/api/v1/auth/request-pin", server.takeRequest().path)
+        assertEquals("/api/v1/auth/migrate-account", server.takeRequest().path)
+        assertEquals("/api/v1/passengers/auth", server.takeRequest().path)
+        assertEquals("/api/v1/drivers/auth", server.takeRequest().path)
     }
 }

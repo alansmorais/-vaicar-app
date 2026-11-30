@@ -136,8 +136,10 @@ export const authApi = {
   passengerAuth: (credentials: { email?: string; phone?: string; password?: string; verificationCode?: string }) =>
     apiFetch<{
       success: boolean;
-      token: string;
-      passenger: PassengerProfile;
+      token?: string;
+      passenger?: PassengerProfile;
+      codeSent?: boolean;
+      emailSent?: boolean;
       message: string;
     }>('/passengers/auth', {
       method: 'POST',
@@ -147,8 +149,10 @@ export const authApi = {
   driverAuth: (credentials: { email?: string; phone?: string; password?: string; verificationCode?: string }) =>
     apiFetch<{
       success: boolean;
-      token: string;
-      driver: DriverProfile;
+      token?: string;
+      driver?: DriverProfile;
+      codeSent?: boolean;
+      emailSent?: boolean;
       message: string;
     }>('/drivers/auth', {
       method: 'POST',

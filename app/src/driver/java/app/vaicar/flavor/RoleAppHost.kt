@@ -153,9 +153,10 @@ fun RoleAppHost() {
             VaiCarAuthCard(
                 appTitle = "VaiCar Motorista",
                 subtitle = "Painel do motorista parceiro • São Sebastião",
-                registerPath = "/register/driver",
+                registerPath = "/driver/register",
                 registerButtonLabel = "Cadastrar como motorista parceiro",
                 accentColor = VaiCarColors.Forest,
+                appRole = "driver",
                 onAuthenticated = { loaded ->
                     profile = loaded
                     driver = loaded.driver
@@ -191,7 +192,7 @@ fun RoleAppHost() {
                         color = VaiCarColors.Graphite
                     )
                     Button(
-                        onClick = { openPortalUrl(context, "/register/driver") },
+                        onClick = { openPortalUrl(context, "/driver/register") },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = VaiCarColors.Forest)
                     ) {

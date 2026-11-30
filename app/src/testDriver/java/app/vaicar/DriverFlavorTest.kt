@@ -10,6 +10,6 @@ class DriverFlavorTest {
         assertEquals("com.vaicar.driver", BuildConfig.APPLICATION_ID)
         assertEquals("driver", BuildConfig.APP_ROLE)
         assertEquals("VaiCar Motorista", BuildConfig.APP_DISPLAY_NAME)
-        assertTrue(BuildConfig.API_BASE_URL.startsWith("https://vaicar-app-770203144889.southamerica-east1.run.app/"))
+        assertTrue(BuildConfig.API_BASE_URL.startsWith("https://vaicar.app/"))
     }
 }

@@ -68,11 +68,26 @@ interface VaiCarApi {
     @POST("api/v1/auth/login")
     suspend fun login(@Body request: LoginRequest): LoginResponse
 
+    @POST("api/v1/auth/check-account")
+    suspend fun checkAccount(@Body request: CheckAccountRequest): ApiEnvelope<CheckAccountData>
+
+    @POST("api/v1/auth/request-pin")
+    suspend fun requestPin(@Body request: RequestPinRequest): ApiEnvelope<RequestPinData>
+
+    @POST("api/v1/auth/migrate-account")
+    suspend fun migrateAccount(@Body request: MigrateAccountRequest): ApiEnvelope<MigrateAccountData>
+
     @POST("api/v1/auth/forgot-password")
     suspend fun forgotPassword(@Body request: ForgotPasswordRequest): ApiEnvelope<Map<String, Any>>
 
     @POST("api/v1/auth/reset-password")
     suspend fun resetPassword(@Body request: ResetPasswordRequest): ResetPasswordResponse
+
+    @POST("api/v1/passengers/auth")
+    suspend fun passengerAuth(@Body request: RolePinAuthRequest): RolePinAuthResponse
+
+    @POST("api/v1/drivers/auth")
+    suspend fun driverAuth(@Body request: RolePinAuthRequest): RolePinAuthResponse
 
     @GET("api/v1/auth/me")
     suspend fun me(): ApiEnvelope<ProfilePayload>

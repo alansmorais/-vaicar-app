@@ -16,7 +16,7 @@ android {
         buildConfigField(
             "String",
             "API_BASE_URL",
-            "\"https://vaicar-app-770203144889.southamerica-east1.run.app/\""
+            "\"https://vaicar.app/\""
         )
     }
 

@@ -6,7 +6,7 @@ import { Mail, Lock, AlertCircle, ArrowRight, KeyRound, CheckCircle2 } from 'luc
 
 export const PassengerLoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, profile, passenger, loading: authLoading, loginEmailPassword, migrateAccount, forgotPassword, resetPassword } = useAuth();
+  const { user, profile, passenger, loading: authLoading, loginEmailPassword, migrateAccount, requestRolePin, loginWithPin, forgotPassword, resetPassword } = useAuth();
 
   React.useEffect(() => {
     if (!authLoading && (user || profile || passenger)) {
@@ -14,8 +14,13 @@ export const PassengerLoginPage: React.FC = () => {
     }
   }, [authLoading, user, profile, passenger, navigate]);
 
+  const [loginMethod, setLoginMethod] = useState<'password' | 'pin'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pinIdentifier, setPinIdentifier] = useState('');
+  const [directPin, setDirectPin] = useState('');
+  const [directPinSent, setDirectPinSent] = useState(false);
+  const [directPinLoading, setDirectPinLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -61,6 +66,45 @@ export const PassengerLoginPage: React.FC = () => {
       }
 
       setError(err?.message || 'E-mail ou senha incorretos.');
+      setLoading(false);
+    }
+  };
+
+  const handleRequestDirectPin = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const target = pinIdentifier.trim();
+    if (!target) {
+      setError('Informe seu e-mail ou WhatsApp cadastrado para receber o PIN.');
+      return;
+    }
+    setDirectPinLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await requestRolePin(target, 'passenger');
+      setDirectPinSent(true);
+      setInfo(res.message || 'Código PIN de 6 dígitos enviado para seu e-mail cadastrado.');
+    } catch (err: any) {
+      setError(err?.message || 'Não foi possível enviar o código PIN. Verifique seu e-mail ou WhatsApp.');
+    } finally {
+      setDirectPinLoading(false);
+    }
+  };
+
+  const handleDirectPinLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directPin.trim() || directPin.trim().length !== 6) {
+      setError('Informe o código PIN de 6 dígitos recebido por e-mail.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      await loginWithPin(pinIdentifier.trim(), directPin.trim(), 'passenger');
+      navigate('/passenger');
+    } catch (err: any) {
+      setError(err?.message || 'Código PIN incorreto ou expirado. Tente novamente.');
+    } finally {
       setLoading(false);
     }
   };
@@ -173,58 +217,178 @@ export const PassengerLoginPage: React.FC = () => {
         )}
 
         {!showMigration && !showForgotPassword ? (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail Cadastrado</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="seu.email@exemplo.com"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMethod('password');
+                  setError(null);
+                  setInfo(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+                  loginMethod === 'password'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                E-mail e Senha
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMethod('pin');
+                  if (!pinIdentifier && email) setPinIdentifier(email);
+                  setError(null);
+                  setInfo(null);
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
+                  loginMethod === 'pin'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Entrar com PIN
+              </button>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-300">Senha</label>
+            {loginMethod === 'password' ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail Cadastrado</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="seu.email@exemplo.com"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-300">Senha</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForgotPassword(true);
+                        setError(null);
+                        setInfo(null);
+                      }}
+                      className="text-[11px] text-emerald-400 hover:text-emerald-300 transition-colors"
+                    >
+                      Esqueceu sua senha?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Sua senha"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgotPassword(true);
-                    setError(null);
-                    setInfo(null);
-                  }}
-                  className="text-[11px] text-emerald-400 hover:text-emerald-300 transition-colors"
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-950/40"
                 >
-                  Esqueceu sua senha?
+                  {loading ? 'Validando...' : 'Entrar na Conta'} <ArrowRight className="w-4 h-4" />
                 </button>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Sua senha"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-950/40"
-            >
-              {loading ? 'Validando...' : 'Entrar na Conta'} <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
+                <p className="text-[11px] text-center text-slate-400">
+                  Já tinha cadastro antigo sem senha?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMethod('pin');
+                      if (email) setPinIdentifier(email);
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    className="text-emerald-400 font-semibold hover:underline"
+                  >
+                    Entre com código PIN
+                  </button>
+                </p>
+              </form>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Para <strong>cadastros antigos</strong> ou acesso rápido sem senha: informe seu <strong>e-mail</strong> ou <strong>WhatsApp</strong> cadastrado e valide com o PIN enviado por e-mail.
+                </p>
+                {!directPinSent ? (
+                  <form onSubmit={handleRequestDirectPin} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">E-mail ou WhatsApp Cadastrado</label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                        <input
+                          type="text"
+                          required
+                          value={pinIdentifier}
+                          onChange={(e) => setPinIdentifier(e.target.value)}
+                          placeholder="seu.email@exemplo.com ou (12) 99123-4567"
+                          className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={directPinLoading}
+                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-950/40"
+                    >
+                      {directPinLoading ? 'Enviando PIN...' : 'Enviar Código PIN'} <KeyRound className="w-4 h-4" />
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleDirectPinLogin} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">Código PIN (6 dígitos)</label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        required
+                        value={directPin}
+                        onChange={(e) => setDirectPin(e.target.value.replace(/\D/g, ''))}
+                        placeholder="123456"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-center text-lg tracking-widest text-emerald-400 font-mono focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all"
+                      >
+                        {loading ? 'Entrando...' : 'Validar PIN e Entrar'} <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDirectPinSent(false);
+                          setDirectPin('');
+                          setError(null);
+                        }}
+                        className="py-3 px-3 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold"
+                      >
+                        Alterar
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
         ) : showForgotPassword ? (
           <div className="space-y-4 border border-emerald-500/30 rounded-xl p-4 bg-slate-950">
             <div className="space-y-1">
