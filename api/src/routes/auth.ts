@@ -51,9 +51,12 @@ export const authRouter = Router();
 
 // Registration is authenticated in every real environment. The bypass exists only
 // for the isolated Vitest/Supertest harness, never for Cloud Run.
-function authenticateRegistration(req: Request, res: Response, next: NextFunction): void {
-  if (process.env.NODE_ENV === 'test' && !process.env.K_SERVICE) return next();
-  return authenticate(req, res, next);
+async function authenticateRegistration(req: Request, res: Response, next: NextFunction): Promise<void> {
+  if (process.env.NODE_ENV === 'test' && !process.env.K_SERVICE) {
+    next();
+    return;
+  }
+  await authenticate(req, res, next);
 }
 
 function assertRegistrationIdentity(req: Request, uid: string, email: string): void {
