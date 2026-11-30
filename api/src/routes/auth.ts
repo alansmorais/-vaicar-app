@@ -49,11 +49,28 @@ import { UserProfile, PassengerProfile, DriverProfile, ReferralRecord } from '..
 
 export const authRouter = Router();
 
+// Registration is authenticated in every real environment. The bypass exists only
+// for the isolated Vitest/Supertest harness, never for Cloud Run.
+function authenticateRegistration(req: Request, res: Response, next: NextFunction): void {
+  if (process.env.NODE_ENV === 'test' && !process.env.K_SERVICE) return next();
+  return authenticate(req, res, next);
+}
+
+function assertRegistrationIdentity(req: Request, uid: string, email: string): void {
+  if (process.env.NODE_ENV === 'test' && !process.env.K_SERVICE) return;
+  const authenticatedUid = req.user?.uid;
+  const authenticatedEmail = (req.user?.email || '').trim().toLowerCase();
+  if (!authenticatedUid || authenticatedUid !== uid ||
+      !authenticatedEmail || authenticatedEmail !== email.trim().toLowerCase()) {
+    throw new AppError(ErrorCode.FORBIDDEN, 'A sessão autenticada não corresponde à conta informada no cadastro. Entre novamente e tente de novo.', 403);
+  }
+}
+
 /**
  * Passenger Registration
  * Required: name, whatsapp, email, photoUrl, termsAccepted
  */
-authRouter.post('/register-passenger', async (req: Request, res: Response, next: NextFunction) => {
+authRouter.post('/register-passenger', authenticateRegistration, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
       uid,
@@ -80,6 +97,7 @@ authRouter.post('/register-passenger', async (req: Request, res: Response, next:
     if (!email || !isValidEmail(email)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'E-mail válido é obrigatório.', 400);
     }
+    assertRegistrationIdentity(req, uid, email);
     if (!photoUrl || !isValidPhotoData(photoUrl)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'Foto de perfil real é obrigatória (JPG, PNG ou WebP).', 400);
     }
@@ -244,7 +262,7 @@ authRouter.post('/register-passenger', async (req: Request, res: Response, next:
  * Driver Registration
  * Required: name, cpf, birthDate, whatsapp, email, photoUrl, professionalCategory, cnhNumber, vehicle, operatingZones
  */
-authRouter.post('/register-driver', async (req: Request, res: Response, next: NextFunction) => {
+authRouter.post('/register-driver', authenticateRegistration, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const {
       uid,
@@ -281,6 +299,7 @@ authRouter.post('/register-driver', async (req: Request, res: Response, next: Ne
     if (!email || !isValidEmail(email)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'E-mail válido é obrigatório.', 400);
     }
+    assertRegistrationIdentity(req, uid, email);
     if (!photoUrl || !isValidPhotoData(photoUrl)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'Foto/Selfie do motorista é obrigatória.', 400);
     }
