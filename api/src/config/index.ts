@@ -11,7 +11,11 @@ export const config = {
     apiKey: process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || 'AIzaSyCFJDSCkR-U4c0wcgKlOUWAp1r-tE76R1U',
     storageBucket: process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0068493335.appspot.com',
   },
-  jwtSecret: process.env.JWT_SECRET || process.env.SESSION_SECRET || 'vaicar-server-jwt-production-secret-2026-auth-prod',
+  // Never ship a predictable signing key. Production must provide JWT_SECRET (or SESSION_SECRET).
+  jwtSecret: process.env.JWT_SECRET || process.env.SESSION_SECRET ||
+    (process.env.NODE_ENV === 'production' || process.env.K_SERVICE
+      ? ''
+      : 'vaicar-local-development-only-secret-not-for-production'),
   email: {
     appsScriptUrl: process.env.APPS_SCRIPT_URL,
     smtpHost: process.env.SMTP_HOST,
