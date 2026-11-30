@@ -24,4 +24,9 @@ export default defineConfig({
     outDir: 'dist/web',
     emptyOutDir: true,
   },
+  test: {
+    env: {
+      TEST_MODE: 'true',
+    },
+  },
 });
