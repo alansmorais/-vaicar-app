@@ -104,16 +104,16 @@ app.get('/api/v1/download/driver/metadata', (req, res) => {
   res.json({
     app: 'VaiCar Driver',
     package: 'com.vaicar.driver',
-    version: '1.0.0',
-    build: 1,
-    generated: '2026-10-08 05:47:19 UTC',
+    version: '2.0.0-next',
+    build: 2,
+    generated: '2026-12-01 22:44:30 UTC',
     file: 'vaicar-driver.apk',
     downloadUrl: 'https://vaicar.app/downloads/vaicar-driver.apk',
-    sizeBytes: 18181773,
-    sizeFormatted: '18.2 MB',
-    sha256: 'C0C8B5AD33907BF78C61512566ECE712AE68A2F68DF2B68085F2F037BEC37814',
-    minSdk: 24,
-    targetSdk: 34,
+    sizeBytes: 18543664,
+    sizeFormatted: '18.5 MB',
+    sha256: 'B8F0A58676BF2FD3362903CA26B8CDF54BE0FA033C072318D17E22569302B96F',
+    minSdk: 26,
+    targetSdk: 35,
   });
 });
 
@@ -122,16 +122,16 @@ app.get('/api/v1/download/passenger/metadata', (req, res) => {
   res.json({
     app: 'VaiCar Passageiro',
     package: 'com.vaicar.passenger',
-    version: '1.0.0',
-    build: 1,
-    generated: '2026-10-08 19:21:36 UTC',
+    version: '2.0.0-next',
+    build: 2,
+    generated: '2026-12-01 22:44:30 UTC',
     file: 'vaicar-passenger.apk',
     downloadUrl: 'https://vaicar.app/downloads/vaicar-passenger.apk',
-    sizeBytes: 16826125,
-    sizeFormatted: '16.8 MB',
-    sha256: '15191069932046F5F2E0702914B6BC10FE2485AF9638EBA106538C0CB9B202F2',
-    minSdk: 24,
-    targetSdk: 34,
+    sizeBytes: 18559984,
+    sizeFormatted: '18.6 MB',
+    sha256: '31802BD975D26D4119EF63A61485A499896E7AD7859F947E3C46E2C1C4FBAEC2',
+    minSdk: 26,
+    targetSdk: 35,
   });
 });
 

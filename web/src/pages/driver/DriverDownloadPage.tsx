@@ -22,16 +22,16 @@ export const DriverDownloadPage: React.FC = () => {
   const apkInfo = {
     appName: 'VAICAR DRIVER',
     tagline: 'Download latest Android APK',
-    version: '1.0.0',
-    build: 1,
-    generated: '2026-10-08 05:47:19 UTC',
+    version: '2.0.0-next',
+    build: 2,
+    generated: '2026-12-01 22:44:30 UTC',
     packageName: 'com.vaicar.driver',
-    sizeFormatted: '18.2 MB',
-    sizeBytes: '18.181.773 bytes',
-    sha256: 'C0C8B5AD33907BF78C61512566ECE712AE68A2F68DF2B68085F2F037BEC37814',
+    sizeFormatted: '18.5 MB',
+    sizeBytes: '18.543.664 bytes',
+    sha256: 'B8F0A58676BF2FD3362903CA26B8CDF54BE0FA033C072318D17E22569302B96F',
     downloadUrl: '/downloads/vaicar-driver.apk',
-    minAndroid: 'Android 7.0+ (Nougat ou superior)',
-    targetAndroid: 'Android 14 (API 34)',
+    minAndroid: 'Android 8.0+ (Oreo ou superior)',
+    targetAndroid: 'Android 15 (API 35)',
   };
 
   const copyHash = () => {

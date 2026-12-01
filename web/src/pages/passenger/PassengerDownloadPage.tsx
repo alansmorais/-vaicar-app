@@ -22,16 +22,16 @@ export const PassengerDownloadPage: React.FC = () => {
   const apkInfo = {
     appName: 'VAICAR PASSAGEIRO',
     tagline: 'Aplicativo Oficial para Android',
-    version: '1.0.0',
-    build: 1,
-    generated: '2026-10-08 19:21:36 UTC',
+    version: '2.0.0-next',
+    build: 2,
+    generated: '2026-12-01 22:44:30 UTC',
     packageName: 'com.vaicar.passenger',
-    sizeFormatted: '16.8 MB',
-    sizeBytes: '16.826.125 bytes',
-    sha256: '15191069932046F5F2E0702914B6BC10FE2485AF9638EBA106538C0CB9B202F2',
+    sizeFormatted: '18.6 MB',
+    sizeBytes: '18.559.984 bytes',
+    sha256: '31802BD975D26D4119EF63A61485A499896E7AD7859F947E3C46E2C1C4FBAEC2',
     downloadUrl: '/downloads/vaicar-passenger.apk',
-    minAndroid: 'Android 7.0+ (Nougat ou superior)',
-    targetAndroid: 'Android 14 (API 34)',
+    minAndroid: 'Android 8.0+ (Oreo ou superior)',
+    targetAndroid: 'Android 15 (API 35)',
   };
 
   const copyHash = () => {
