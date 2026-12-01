@@ -4281,3 +4281,67 @@ body:has(.vaicar-home) .vaicar-navbar {
   border-bottom: none !important;
 }
 
+/* =========================================================
+   VAICAR ORIGINAL BRAND GREEN — PUBLIC HOMEPAGE
+   Align public-facing accents with shared/src/tokens.ts.
+   Scoped to the homepage; app logic, APIs and APK styles untouched.
+   ========================================================= */
+.vaicar-home {
+  --vaicar-ink: #14532d;
+  --vaicar-muted: #526b5b;
+  --vaicar-ocean: #16a34a;
+  --vaicar-ocean-deep: #15803d;
+  --vaicar-seafoam: #dcfce7;
+  --vaicar-sand: #f0fdf4;
+  --vaicar-line: #d1e7d8;
+}
+.vaicar-home .text-blue-600,
+.vaicar-home .text-blue-700,
+.vaicar-home .text-blue-500,
+.vaicar-home .text-blue-400 {
+  color: #15803d !important;
+}
+.vaicar-home .bg-blue-600,
+.vaicar-home a.bg-blue-600,
+.vaicar-home button.bg-blue-600 {
+  background-color: #16a34a !important;
+  border-color: #15803d !important;
+  color: #fff !important;
+}
+.vaicar-home .bg-blue-50,
+.vaicar-home .bg-blue-100 {
+  background-color: #f0fdf4 !important;
+}
+.vaicar-home .border-blue-200,
+.vaicar-home .border-blue-300 {
+  border-color: #bbf7d0 !important;
+}
+.vaicar-home .vaicar-profile-business {
+  background: #f0fdf4 !important;
+  color: #14532d !important;
+  border-color: #bbf7d0 !important;
+}
+.vaicar-home .vaicar-profile-business > svg {
+  color: #15803d !important;
+  fill: rgba(22,163,74,.10) !important;
+}
+.vaicar-home .vaicar-profile-business i {
+  background: #16a34a !important;
+}
+.vaicar-home .vaicar-booking-tab.is-active {
+  color: #14532d !important;
+  border-bottom-color: #16a34a !important;
+}
+.vaicar-home .vaicar-booking-field svg {
+  color: #16a34a !important;
+}
+.vaicar-home .vaicar-booking-submit,
+.vaicar-home .vaicar-booking-submit:hover {
+  background: #16a34a !important;
+  border-color: #15803d !important;
+}
+.vaicar-home input:focus,
+.vaicar-home select:focus {
+  --tw-ring-color: #16a34a !important;
+  border-color: #16a34a !important;
+}
