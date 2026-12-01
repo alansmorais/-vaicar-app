@@ -4345,3 +4345,62 @@ body:has(.vaicar-home) .vaicar-navbar {
   --tw-ring-color: #16a34a !important;
   border-color: #16a34a !important;
 }
+html.dark .vaicar-home {
+  --vaicar-ink: #f0fdf4;
+  --vaicar-muted: #bbf7d0;
+}
+@media (max-width: 767px) {
+  body:has(.vaicar-home) .vaicar-stage-inner {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 16px !important;
+    box-sizing: border-box !important;
+  }
+  body:has(.vaicar-home) .vaicar-reference-layout {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 20px !important;
+    width: 100% !important;
+  }
+  body:has(.vaicar-home) .vaicar-hero-copy {
+    padding-top: 8px !important;
+    max-width: 100% !important;
+  }
+  body:has(.vaicar-home) .vaicar-reference-title {
+    font-size: clamp(36px, 10vw, 48px) !important;
+    line-height: 1.05 !important;
+  }
+  body:has(.vaicar-home) .vaicar-reference-subtitle {
+    font-size: 16px !important;
+    line-height: 1.4 !important;
+    margin-bottom: 18px !important;
+  }
+  body:has(.vaicar-home) .vaicar-reference-features {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body:has(.vaicar-home) .vaicar-booking-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin-top: 0 !important;
+  }
+  body:has(.vaicar-home) .vaicar-booking-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 16px !important;
+    box-sizing: border-box !important;
+  }
+  body:has(.vaicar-home) .vaicar-booking-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+  body:has(.vaicar-home) .vaicar-booking-tab {
+    font-size: 11px !important;
+    padding: 8px 4px !important;
+    min-height: 50px !important;
+  }
+}

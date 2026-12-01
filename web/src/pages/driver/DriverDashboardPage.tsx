@@ -267,8 +267,12 @@ export const DriverDashboardPage: React.FC = () => {
   }, [authDriver, driver]);
 
   useEffect(() => {
+    if (!user && !authDriver && !getAuthToken()) {
+      setLoading(false);
+      return;
+    }
     loadDriverProfile();
-  }, [loadDriverProfile]);
+  }, [loadDriverProfile, user, authDriver]);
 
   // Check active ride on load
   const loadActiveRide = useCallback(async () => {
@@ -281,9 +285,10 @@ export const DriverDashboardPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!user && !authDriver && !getAuthToken()) return;
     loadActiveRide();
     driversApi.getRides().then(setRideHistory).catch(console.error);
-  }, [loadActiveRide]);
+  }, [loadActiveRide, user, authDriver]);
 
   // Active ride state sync interval (stable dependency on id + status prevents interval churn)
   useEffect(() => {
