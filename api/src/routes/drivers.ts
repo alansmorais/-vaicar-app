@@ -358,12 +358,24 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
     const platform = await getPlatformPricing();
 
     const {
+      driverId: bodyDriverId,
+      uid: bodyUid,
       minimumFare,
       perKmRate,
       perMinuteRate,
       allowFixedRoutes,
       fixedRoutes,
-    } = req.body;
+    } = req.body || {};
+
+    // Prevent any driver from attempting to modify another driver's pricing configuration
+    const targetedId = bodyDriverId ?? bodyUid;
+    if (targetedId !== undefined && String(targetedId).trim() !== '' && String(targetedId).trim() !== driver.uid && !req.user!.isAdmin) {
+      throw new AppError(
+        ErrorCode.FORBIDDEN,
+        'Você só pode alterar as tarifas da sua própria conta de motorista.',
+        403
+      );
+    }
 
     const now = new Date().toISOString();
     const deliveryFloor = {
@@ -372,14 +384,35 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
       waitingPerMinuteRate: platform.deliveryWaitingPerMinuteRate ?? 0.5,
     };
 
-    // 1. Update ride custom pricing if minimumFare or perKmRate is provided
-    let updatedPricing: DriverCustomPricing | undefined = driver.customPricing;
-    if (minimumFare !== undefined || perKmRate !== undefined) {
-      const minFareNum = Number(minimumFare);
-      const perKmNum = Number(perKmRate);
-      const perMinNum = perMinuteRate !== undefined && perMinuteRate !== null ? Number(perMinuteRate) : 0;
+    const parseStrictNumber = (val: unknown): number => {
+      if (val === null || val === undefined || typeof val === 'boolean') return Number.NaN;
+      if (typeof val === 'string' && val.trim() === '') return Number.NaN;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : Number.NaN;
+    };
 
-      if (isNaN(minFareNum) || minFareNum < platform.minimumFare) {
+    // 1. Update ride custom pricing when any ride pricing field is provided
+    let updatedPricing: DriverCustomPricing | undefined = driver.customPricing;
+    const hasRidePricingUpdate =
+      minimumFare !== undefined ||
+      perKmRate !== undefined ||
+      perMinuteRate !== undefined ||
+      allowFixedRoutes !== undefined ||
+      fixedRoutes !== undefined;
+
+    if (hasRidePricingUpdate) {
+      const existingPricing = driver.customPricing;
+      const minFareNum = minimumFare !== undefined
+        ? parseStrictNumber(minimumFare)
+        : (existingPricing?.minimumFare ?? platform.minimumFare);
+      const perKmNum = perKmRate !== undefined
+        ? parseStrictNumber(perKmRate)
+        : (existingPricing?.perKmRate ?? platform.perKmRate);
+      const perMinNum = perMinuteRate !== undefined
+        ? (perMinuteRate === null ? 0 : parseStrictNumber(perMinuteRate))
+        : (existingPricing?.perMinuteRate ?? platform.perMinuteRate ?? 0);
+
+      if (!Number.isFinite(minFareNum) || minFareNum < platform.minimumFare) {
         throw new AppError(
           ErrorCode.VALIDATION_ERROR,
           `O valor mínimo da corrida não pode ser menor que o piso da plataforma (R$ ${platform.minimumFare.toFixed(2)}).`,
@@ -387,7 +420,7 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
         );
       }
 
-      if (isNaN(perKmNum) || perKmNum < platform.perKmRate) {
+      if (!Number.isFinite(perKmNum) || perKmNum < platform.perKmRate) {
         throw new AppError(
           ErrorCode.VALIDATION_ERROR,
           `O valor por KM não pode ser menor que o piso da plataforma (R$ ${platform.perKmRate.toFixed(2)}/km).`,
@@ -395,7 +428,7 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
         );
       }
 
-      if (isNaN(perMinNum) || perMinNum < 0) {
+      if (!Number.isFinite(perMinNum) || perMinNum < 0) {
         throw new AppError(
           ErrorCode.VALIDATION_ERROR,
           'O valor por minuto deve ser zero ou um valor positivo.',
@@ -403,23 +436,47 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
         );
       }
 
-      const cleanedFixedRoutes: FixedRoutePricing[] = [];
-      if (Array.isArray(fixedRoutes)) {
+      let cleanedFixedRoutes: FixedRoutePricing[];
+      if (fixedRoutes === undefined) {
+        // Preserve existing fixed routes when the caller does not explicitly submit fixedRoutes
+        cleanedFixedRoutes = existingPricing?.fixedRoutes ? [...existingPricing.fixedRoutes] : [];
+      } else {
+        if (!Array.isArray(fixedRoutes)) {
+          throw new AppError(
+            ErrorCode.VALIDATION_ERROR,
+            'A lista de rotas fixas deve ser um array válido.',
+            400
+          );
+        }
+        cleanedFixedRoutes = [];
         for (const r of fixedRoutes) {
-          if (!r.name || r.price === undefined || r.price === null) continue;
-          const priceNum = Number(r.price);
-          if (isNaN(priceNum) || priceNum < platform.minimumFare) {
+          if (!r || typeof r !== 'object') {
+            throw new AppError(ErrorCode.VALIDATION_ERROR, 'Cada rota fixa deve informar origem, destino e preço.', 400);
+          }
+          const originZone = String(r.originZone || '').trim();
+          const destinationZone = String(r.destinationZone || '').trim();
+          const rawName = String(r.name || '').trim();
+          const computedName = rawName || (originZone && destinationZone ? `${originZone} → ${destinationZone}` : '');
+          if (!computedName) {
             throw new AppError(
               ErrorCode.VALIDATION_ERROR,
-              `O preço da rota fixa "${r.name}" não pode ser menor que o valor mínimo da plataforma (R$ ${platform.minimumFare.toFixed(2)}).`,
+              'Informe a origem e o destino (ou o nome) para cada rota fixa.',
+              400
+            );
+          }
+          const priceNum = parseStrictNumber(r.price);
+          if (!Number.isFinite(priceNum) || priceNum < platform.minimumFare) {
+            throw new AppError(
+              ErrorCode.VALIDATION_ERROR,
+              `O preço da rota fixa "${computedName}" não pode ser menor que o valor mínimo da plataforma (R$ ${platform.minimumFare.toFixed(2)}).`,
               400
             );
           }
           cleanedFixedRoutes.push({
-            id: r.id || `fr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            name: String(r.name).trim(),
-            originZone: String(r.originZone || '').trim(),
-            destinationZone: String(r.destinationZone || '').trim(),
+            id: r.id ? String(r.id).trim() : `fr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: computedName,
+            originZone,
+            destinationZone,
             price: Math.round(priceNum * 100) / 100,
           });
         }
@@ -429,7 +486,9 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
         minimumFare: Math.round(minFareNum * 100) / 100,
         perKmRate: Math.round(perKmNum * 100) / 100,
         perMinuteRate: Math.round(perMinNum * 100) / 100,
-        allowFixedRoutes: Boolean(allowFixedRoutes),
+        allowFixedRoutes: allowFixedRoutes !== undefined
+          ? Boolean(allowFixedRoutes)
+          : Boolean(existingPricing?.allowFixedRoutes),
         fixedRoutes: cleanedFixedRoutes,
         updatedAt: now,
       };

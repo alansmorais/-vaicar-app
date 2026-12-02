@@ -11,6 +11,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
@@ -117,6 +118,12 @@ interface VaiCarApi {
 
     @GET("api/v1/drivers/me")
     suspend fun driverMe(): ApiEnvelope<DriverProfileDto>
+
+    @GET("api/v1/drivers/pricing")
+    suspend fun driverPricing(): ApiEnvelope<DriverPricingDataDto>
+
+    @PUT("api/v1/drivers/pricing")
+    suspend fun updateDriverPricing(@Body request: UpdateDriverPricingRequest): ApiEnvelope<DriverPricingDataDto>
 
     @POST("api/v1/drivers/toggle-online")
     suspend fun toggleOnline(@Body request: ToggleOnlineRequest): ApiEnvelope<ToggleOnlineResponse>

@@ -193,6 +193,55 @@ data class DriverLocationDto(
     val secondsAgo: Int? = null
 )
 
+data class FixedRoutePricingDto(
+    val id: String = "",
+    val name: String = "",
+    val originZone: String = "",
+    val destinationZone: String = "",
+    val price: Double = 0.0
+)
+
+data class DriverCustomPricingDto(
+    val minimumFare: Double = 10.0,
+    val perKmRate: Double = 1.0,
+    val perMinuteRate: Double? = 0.25,
+    val allowFixedRoutes: Boolean? = false,
+    val fixedRoutes: List<FixedRoutePricingDto> = emptyList(),
+    val updatedAt: String? = null
+)
+
+data class PlatformPricingFloorDto(
+    val minimumFare: Double = 10.0,
+    val perKmRate: Double = 1.0,
+    val perMinuteRate: Double = 0.0
+)
+
+data class PickupPricingSummaryDto(
+    val pickupFeeEnabled: Boolean = true,
+    val pickupBaseFee: Double = 0.0,
+    val pickupPerKmRate: Double = 0.0,
+    val pickupPerMinuteRate: Double = 0.0,
+    val pickupFreeDistanceKm: Double = 0.0,
+    val pickupMinFee: Double = 0.0,
+    val pickupMaxFee: Double? = null
+)
+
+data class DriverPricingDataDto(
+    val customPricing: DriverCustomPricingDto? = null,
+    val platformFloor: PlatformPricingFloorDto? = null,
+    val pickupPricing: PickupPricingSummaryDto? = null,
+    val servicesOffered: List<String> = emptyList(),
+    val message: String? = null
+)
+
+data class UpdateDriverPricingRequest(
+    val minimumFare: Double,
+    val perKmRate: Double,
+    val perMinuteRate: Double,
+    val allowFixedRoutes: Boolean,
+    val fixedRoutes: List<FixedRoutePricingDto>
+)
+
 data class DriverProfileDto(
     val uid: String = "",
     val name: String = "",
@@ -205,6 +254,7 @@ data class DriverProfileDto(
     val subscriptionPlan: String? = null,
     val vehicle: VehicleDto? = null,
     val operatingZones: List<String> = emptyList(),
+    val customPricing: DriverCustomPricingDto? = null,
     val status: String = "PENDING_APPROVAL",
     val rejectionReason: String? = null,
     val isOnline: Boolean = false,

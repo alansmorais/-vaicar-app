@@ -24,11 +24,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -244,6 +248,10 @@ fun RoleAppHost() {
     var history by remember { mutableStateOf<List<RideDto>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
 
+    var showPricingSettings by rememberSaveable { mutableStateOf(false) }
+    var pricingHasUnsavedChanges by remember { mutableStateOf(false) }
+    var pendingTabChange by remember { mutableStateOf<Int?>(null) }
+
     var actionBusy by remember { mutableStateOf(false) }
     var bannerMsg by remember { mutableStateOf<String?>(null) }
     var bannerIsError by remember { mutableStateOf(false) }
@@ -414,22 +422,30 @@ fun RoleAppHost() {
             )
         },
         bottomBar = {
+            val requestTabSwitch: (Int) -> Unit = { targetTab ->
+                if (selectedTab == 2 && showPricingSettings && pricingHasUnsavedChanges && targetTab != 2) {
+                    pendingTabChange = targetTab
+                } else {
+                    if (targetTab != 2) showPricingSettings = false
+                    selectedTab = targetTab
+                }
+            }
             NavigationBar(containerColor = VaiCarColors.White) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = { requestTabSwitch(0) },
                     icon = { Icon(Icons.Default.DirectionsCar, contentDescription = null) },
                     label = { Text("Cockpit") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    onClick = { requestTabSwitch(1) },
                     icon = { Icon(Icons.Default.History, contentDescription = null) },
                     label = { Text("Histórico") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
+                    onClick = { requestTabSwitch(2) },
                     icon = { Icon(Icons.Default.Person, contentDescription = null) },
                     label = { Text("Perfil") }
                 )
@@ -1027,6 +1043,20 @@ fun RoleAppHost() {
                 }
 
                 2 -> {
+                    if (showPricingSettings) {
+                        DriverPricingScreen(
+                            onBack = {
+                                showPricingSettings = false
+                                pricingHasUnsavedChanges = false
+                            },
+                            onPricingSaved = { savedPricing ->
+                                driver = currentDriver.copy(customPricing = savedPricing)
+                            },
+                            onDirtyStateChange = { dirty ->
+                                pricingHasUnsavedChanges = dirty
+                            }
+                        )
+                    } else {
                     // DRIVER PROFILE & GPS DIAGNOSTICS TAB
                     Column(
                         modifier = Modifier
@@ -1036,6 +1066,64 @@ fun RoleAppHost() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Perfil do Motorista", fontSize = 20.sp, fontWeight = FontWeight.Black, color = VaiCarColors.Forest)
+
+                        // Preços e Tarifas Settings Entry Card (authenticated drivers only)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = VaiCarColors.EmeraldSoft,
+                            border = BorderStroke(1.dp, VaiCarColors.Emerald),
+                            onClick = { showPricingSettings = true }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = VaiCarColors.Emerald,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.AttachMoney,
+                                                contentDescription = null,
+                                                tint = VaiCarColors.White
+                                            )
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "Preços e Tarifas",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = VaiCarColors.Forest
+                                        )
+                                        val pricingSummary = currentDriver.customPricing?.let { cp ->
+                                            "${formatBrl(cp.perKmRate)}/km • Mín. ${formatBrl(cp.minimumFare)}"
+                                        } ?: "Defina preço por km, tarifa mínima e rotas fixas"
+                                        Text(
+                                            pricingSummary,
+                                            fontSize = 12.sp,
+                                            color = VaiCarColors.Graphite
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Abrir Preços e Tarifas",
+                                    tint = VaiCarColors.Forest
+                                )
+                            }
+                        }
 
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -1116,6 +1204,8 @@ fun RoleAppHost() {
                             onClick = {
                                 tracker.stop()
                                 VaiCarSession.clear(context)
+                                showPricingSettings = false
+                                pricingHasUnsavedChanges = false
                                 profile = null
                                 driver = null
                                 activeRide = null
@@ -1127,7 +1217,43 @@ fun RoleAppHost() {
                             Text("Sair da conta", color = VaiCarColors.Rose, fontWeight = FontWeight.Bold)
                         }
                     }
+                    }
                 }
+            }
+
+            val navTarget = pendingTabChange
+            if (navTarget != null) {
+                AlertDialog(
+                    onDismissRequest = { pendingTabChange = null },
+                    title = { Text("Alterações não salvas", fontWeight = FontWeight.Bold, color = VaiCarColors.Forest) },
+                    text = {
+                        Text(
+                            "Você alterou suas tarifas em Preços e Tarifas e ainda não salvou. Deseja sair sem salvar ou continuar editando?",
+                            fontSize = 14.sp,
+                            color = VaiCarColors.Graphite
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { pendingTabChange = null },
+                            colors = ButtonDefaults.buttonColors(containerColor = VaiCarColors.Emerald)
+                        ) {
+                            Text("Continuar editando")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                pendingTabChange = null
+                                pricingHasUnsavedChanges = false
+                                showPricingSettings = false
+                                selectedTab = navTarget
+                            }
+                        ) {
+                            Text("Descartar alterações", color = VaiCarColors.Rose)
+                        }
+                    }
+                )
             }
         }
     }

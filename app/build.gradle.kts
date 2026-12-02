@@ -32,6 +32,8 @@ android {
         create("driver") {
             dimension = "role"
             applicationId = "com.vaicar.driver"
+            versionCode = 3
+            versionName = "2.1.0-next"
             resValue("string", "app_name", "VaiCar Motorista")
             buildConfigField("String", "APP_ROLE", "\"driver\"")
             buildConfigField("String", "APP_DISPLAY_NAME", "\"VaiCar Motorista\"")
@@ -67,6 +69,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -99,4 +102,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    "testDriverImplementation"("org.robolectric:robolectric:4.14.1")
+    "testDriverImplementation"("androidx.compose.ui:ui-test-junit4")
 }
