@@ -26,6 +26,7 @@ import {
   isDriverGpsFresh,
 } from '../services/firestore.js';
 import { acceptOffer, declineOffer, expireOffer, calculateHaversineDistanceKm } from '../services/dispatch.js';
+import { resolvePickupPricingParameters } from '../services/pickupFee.js';
 import { signServerJwt } from '../services/jwt.js';
 import { sendDriverPinEmail } from '../services/email.js';
 import { config } from '../config/index.js';
@@ -336,6 +337,7 @@ driversRouter.get('/pricing', async (req: Request, res: Response, next: NextFunc
           perKmRate: platform.perKmRate,
           perMinuteRate: 0,
         },
+        pickupPricing: resolvePickupPricingParameters(platform),
         deliveryPlatformFloor: deliveryFloor,
       },
     });
@@ -503,6 +505,7 @@ driversRouter.put('/pricing', async (req: Request, res: Response, next: NextFunc
           perKmRate: platform.perKmRate,
           perMinuteRate: 0,
         },
+        pickupPricing: resolvePickupPricingParameters(platform),
         deliveryPlatformFloor: deliveryFloor,
         message: 'Tarifas personalizadas atualizadas com sucesso!',
       },

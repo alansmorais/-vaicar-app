@@ -8,7 +8,13 @@ import {
   getActiveRideForUser,
   resolveDriverProfile,
   getActivePendingOfferForDriver,
+  getPlatformPricing,
+  sanitizeFirestoreData,
 } from './firestore.js';
+import {
+  buildOfferPricingSnapshot,
+  applyOfferPricingSnapshotToRide,
+} from './pickupFee.js';
 import { Ride, RideOffer, DriverProfile } from '../../../shared/src/types.js';
 import { AppError, ErrorCode } from '../middleware/errorHandler.js';
 import { broadcastLiveEvent } from './liveStream.js';
@@ -236,6 +242,8 @@ export async function dispatchNextCandidate(rideId: string): Promise<RideOffer |
   const now = Date.now();
   const offerId = `off-${now}-${Math.random().toString(36).substring(2, 7)}`;
   const expiresAt = new Date(now + OFFER_TIMEOUT_SECONDS * 1000).toISOString();
+  const platformPricing = currentRide.serviceType === 'delivery' ? null : await getPlatformPricing();
+  const offerPricing = buildOfferPricingSnapshot(currentRide, chosen.driver, platformPricing);
 
   const offer: RideOffer = {
     id: offerId,
@@ -245,10 +253,7 @@ export async function dispatchNextCandidate(rideId: string): Promise<RideOffer |
     createdAt: new Date(now).toISOString(),
     expiresAt,
     distanceKm: chosen.distanceToPickupKm,
-    fareAmount: currentRide.fareAmount,
-    originalFareAmount: currentRide.originalFareAmount,
-    driverTotalEntitlement: currentRide.driverTotalEntitlement || currentRide.originalFareAmount || currentRide.fareAmount,
-    platformSubsidyAmount: currentRide.platformSubsidyAmount || 0,
+    ...offerPricing,
     origin: currentRide.origin,
     destination: currentRide.destination,
     passengerName: currentRide.passengerName,
@@ -287,7 +292,7 @@ export async function dispatchNextCandidate(rideId: string): Promise<RideOffer |
       }
 
       const offerRef = db.collection('ride_offers').doc(offer.id);
-      transaction.create(offerRef, offer);
+      transaction.create(offerRef, sanitizeFirestoreData(offer));
       transaction.update(rideRef, {
         status: 'OFFERED',
         currentOfferId: offer.id,
@@ -511,8 +516,10 @@ export async function acceptOffer(offerId: string, driverUid: string): Promise<R
         respondedAt: now,
       });
 
+      const pricingSnapshot = applyOfferPricingSnapshotToRide(ride, offer, latestDriver);
       const updatedRide: Ride = {
         ...ride,
+        ...pricingSnapshot,
         driverId: driver.uid,
         driverName: driver.name,
         driverPhone: driver.whatsapp,
@@ -522,7 +529,7 @@ export async function acceptOffer(offerId: string, driverUid: string): Promise<R
         acceptedAt: now,
       };
 
-      transaction.update(rideRef, updatedRide as any);
+      transaction.update(rideRef, sanitizeFirestoreData(updatedRide) as any);
       transaction.set(driverLockRef, { activeRideId: offer.rideId, updatedAt: now }, { merge: true });
       resultRide = updatedRide;
     });
@@ -595,8 +602,10 @@ export async function acceptOffer(offerId: string, driverUid: string): Promise<R
     }
 
     await saveRideOffer({ ...offer, status: 'ACCEPTED', respondedAt: now });
+    const pricingSnapshot = applyOfferPricingSnapshotToRide(ride, offer, driver);
     const updatedRide: Ride = {
       ...ride,
+      ...pricingSnapshot,
       driverId: driver.uid,
       driverName: driver.name,
       driverPhone: driver.whatsapp,

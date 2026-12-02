@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { listOnlineDrivers, getPlatformPricing, getActiveRideForUser, isDriverGpsFresh } from '../services/firestore.js';
 import { calculateHaversineDistanceKm, MAX_DISPATCH_RADIUS_KM } from '../services/dispatch.js';
 import { calculateFareForDriver } from './rides.js';
+import { calculatePickupFeeForDriver, round2 } from '../services/pickupFee.js';
 import { config } from '../config/index.js';
 
 export const searchRouter = Router();
@@ -80,6 +81,8 @@ searchRouter.post(['/drivers', '/'], async (req: Request, res: Response, next: N
       const destObj = { address: destAddr, lat: lat2, lng: lon2 };
 
       const calc = calculateFareForDriver(driver, originObj, destObj, distanceKm, durationMinutes, pricing);
+      const pickupCalc = calculatePickupFeeForDriver(driver, originObj, pricing, { serviceType: 'ride' });
+      const totalFare = round2(calc.fare + pickupCalc.pickupFee);
 
       candidateResults.push({
         driverId: driver.uid,
@@ -99,7 +102,13 @@ searchRouter.post(['/drivers', '/'], async (req: Request, res: Response, next: N
           passengerCapacity: 4,
           isApproved: true,
         },
-        fare: calc.fare,
+        fare: totalFare,
+        tripFareAmount: calc.fare,
+        pickupFee: pickupCalc.pickupFee,
+        pickupDistanceKm: pickupCalc.pickupDistanceKm,
+        pickupDurationMinutes: pickupCalc.pickupDurationMinutes,
+        pickupFeeApplied: pickupCalc.pickupFeeApplied,
+        driverTotalEntitlement: totalFare,
         distanceKm: Math.round(distanceKm * 10) / 10,
         estimatedDurationMin: durationMinutes,
         arrivalTimeMin: etaMin,

@@ -1,6 +1,20 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+function parseNonNegativeNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === null || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return parsed;
+}
+
+function parseOptionalNonNegativeNumber(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === null || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return parsed;
+}
+
 export const config = {
   port: parseInt(process.env.PORT || '5001', 10),
   env: process.env.NODE_ENV || 'development',
@@ -22,6 +36,15 @@ export const config = {
   },
   googleMaps: {
     apiKey: process.env.GOOGLE_MAPS_KEY || process.env.VITE_GOOGLE_MAPS_KEY || '',
+  },
+  pickupFee: {
+    enabled: process.env.PICKUP_FEE_ENABLED !== 'false',
+    baseFee: parseNonNegativeNumber(process.env.PICKUP_BASE_FEE, 0),
+    perKmRate: parseNonNegativeNumber(process.env.PICKUP_PER_KM_RATE, 0),
+    perMinuteRate: parseNonNegativeNumber(process.env.PICKUP_PER_MINUTE_RATE, 0),
+    freeDistanceKm: parseNonNegativeNumber(process.env.PICKUP_FREE_DISTANCE_KM, 0),
+    minFee: parseNonNegativeNumber(process.env.PICKUP_MIN_FEE, 0),
+    maxFee: parseOptionalNonNegativeNumber(process.env.PICKUP_MAX_FEE),
   },
   corsOrigin: process.env.CORS_ORIGIN || '*',
   testMode: process.env.NODE_ENV === 'production'

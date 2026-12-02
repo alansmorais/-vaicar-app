@@ -29,6 +29,16 @@ import {
 } from '../services/firestore.js';
 import { sendRideReceiptEmail } from '../services/email.js';
 import { dispatchNextCandidate, expireOffer, declineOffer, acceptOffer, releaseDriverRideLock } from '../services/dispatch.js';
+import {
+  calculatePickupFeeForDriver,
+  calculatePlatformCommission,
+  composeRidePricingBreakdown,
+  extractBaseTripFareFromRide,
+  extractDiscountedTripFareFromRide,
+  applyOfferPricingSnapshotToRide,
+  stripPickupFeeForRedispatch,
+  round2,
+} from '../services/pickupFee.js';
 import { config } from '../config/index.js';
 import { broadcastLiveEvent } from '../services/liveStream.js';
 import {
@@ -112,6 +122,18 @@ export function getDriverPixInfo(driver: DriverProfile | null | undefined): {
 export function formatRidePayload(ride: Ride | null | undefined): any {
   if (!ride) return null;
   const fare = ride.fareAmount ?? (ride as any).fare ?? (ride as any).fareBrl ?? 0;
+  const isDelivery = ride.serviceType === 'delivery';
+  const pickupFee = isDelivery
+    ? 0
+    : (typeof ride.pickupFee === 'number' && Number.isFinite(ride.pickupFee) ? round2(Math.max(0, ride.pickupFee)) : 0);
+  const tripFareAmount = isDelivery
+    ? (ride.originalFareAmount ?? fare)
+    : extractBaseTripFareFromRide({
+        fareAmount: fare,
+        originalFareAmount: ride.originalFareAmount,
+        tripFareAmount: ride.tripFareAmount,
+        pickupFee,
+      });
   const hasDriver = Boolean(ride.driverId);
   const vehicleStr = (ride as any).driverVehicle || (ride.vehicle ? `${ride.vehicle.make || (ride.vehicle as any).brand || ''} ${ride.vehicle.model || ''}`.trim() : undefined);
   const plateStr = (ride as any).driverLicensePlate || ride.vehicle?.plate || (ride.vehicle as any)?.licensePlate;
@@ -123,10 +145,18 @@ export function formatRidePayload(ride: Ride | null | undefined): any {
     fareAmount: fare,
     fareBrl: fare,
     estimatedPrice: fare,
+    tripFareAmount,
+    pickupFee,
+    pickupDistanceKm: isDelivery ? 0 : (ride.pickupDistanceKm ?? 0),
+    pickupDurationMinutes: isDelivery ? 0 : (ride.pickupDurationMinutes ?? 0),
+    pickupFeeApplied: isDelivery ? false : Boolean(ride.pickupFeeApplied ?? (pickupFee > 0)),
     passengerFareAmount: ride.passengerFareAmount ?? fare,
     driverTotalEntitlement: ride.driverTotalEntitlement ?? (ride.originalFareAmount || fare),
     platformSubsidyAmount: ride.platformSubsidyAmount ?? 0,
     platformSubsidyStatus: ride.platformSubsidyStatus ?? 'NONE',
+    platformCommissionRate: ride.platformCommissionRate ?? 0,
+    platformCommissionBaseAmount: ride.platformCommissionBaseAmount ?? tripFareAmount,
+    platformCommissionAmount: ride.platformCommissionAmount ?? 0,
     referralCreditApplied: Boolean(ride.referralCreditApplied),
     referralCreditAmount: ride.referralCreditAmount ?? 0,
     originLat: ride.origin?.lat ?? (ride as any).originLat,
@@ -347,7 +377,7 @@ ridesRouter.post('/estimate', async (req: Request, res: Response, next: NextFunc
     for (const driver of eligibleDrivers) {
       // Driver distance & ETA to passenger pickup
       let distToPickup = 1.2;
-      if (driver.currentLocation?.lat && driver.currentLocation?.lng) {
+      if (typeof driver.currentLocation?.lat === 'number' && typeof driver.currentLocation?.lng === 'number') {
         distToPickup = calculateDistanceKm(driver.currentLocation.lat, driver.currentLocation.lng, origin.lat, origin.lng);
       }
       const etaMinutes = Math.max(2, Math.round(distToPickup * 2.5));
@@ -424,27 +454,18 @@ ridesRouter.post('/estimate', async (req: Request, res: Response, next: NextFunc
           customDeliveryPricing: delivCalc.customDeliveryPricing,
         });
       } else {
-        // Calculate fare configured by this specific driver
+        // Calculate passenger-to-destination trip fare configured by this specific driver
         const calc = calculateFareForDriver(driver, origin, destination, distanceKm, durationMinutes, pricing);
-        const originalFare = calc.fare;
-        let driverDiscountAmt = 0;
-        if (hasDiscount) {
-          driverDiscountAmt += Math.round(originalFare * 0.05 * 100) / 100;
-        }
-        let driverRefDiscountAmt = 0;
-        if (hasReferralDiscount) {
-          driverRefDiscountAmt = Math.min(5.00, Math.max(0, originalFare - driverDiscountAmt - 5.00));
-          driverDiscountAmt += driverRefDiscountAmt;
-        }
-        let driverRefCreditAmt = 0;
-        if (hasReferralCredit) {
-          driverRefCreditAmt = Math.min(referralCreditAmount, Math.max(0, originalFare - driverDiscountAmt - 5.00));
-          driverDiscountAmt += driverRefCreditAmt;
-        }
-        driverDiscountAmt = Math.round(driverDiscountAmt * 100) / 100;
-        const finalFare = Math.max(5.00, Math.round((originalFare - driverDiscountAmt) * 100) / 100);
-        const driverSubsidy = driverRefDiscountAmt + driverRefCreditAmt;
-        const anyDiscount = driverDiscountAmt > 0;
+        // Calculate separate driver-to-pickup displacement fee using live validated GPS
+        const pickupCalc = calculatePickupFeeForDriver(driver, origin, pricing, { serviceType: 'ride' });
+        const breakdown = composeRidePricingBreakdown({
+          tripFareAmount: calc.fare,
+          pickupCalc,
+          hasVerifiedDiscount: hasDiscount,
+          hasReferralDiscount,
+          referralCreditToApply: hasReferralCredit ? referralCreditAmount : 0,
+          driver,
+        });
 
         availableDrivers.push({
           driverId: driver.uid,
@@ -457,11 +478,19 @@ ridesRouter.post('/estimate', async (req: Request, res: Response, next: NextFunc
           serviceType: 'ride',
           distanceToPickupKm: distToPickup,
           etaMinutes,
-          fareAmount: finalFare,
-          originalFareAmount: originalFare,
-          driverTotalEntitlement: originalFare,
-          platformSubsidyAmount: driverSubsidy,
-          discountApplied: anyDiscount,
+          fareAmount: breakdown.passengerTotal,
+          tripFareAmount: breakdown.tripFareAmount,
+          pickupFee: breakdown.pickupFee,
+          pickupDistanceKm: breakdown.pickupDistanceKm,
+          pickupDurationMinutes: breakdown.pickupDurationMinutes,
+          pickupFeeApplied: breakdown.pickupFeeApplied,
+          originalFareAmount: breakdown.originalFareAmount,
+          driverTotalEntitlement: breakdown.driverTotalEntitlement,
+          platformSubsidyAmount: breakdown.platformSubsidyAmount,
+          platformCommissionRate: breakdown.platformCommissionRate,
+          platformCommissionBaseAmount: breakdown.platformCommissionBaseAmount,
+          platformCommissionAmount: breakdown.platformCommissionAmount,
+          discountApplied: breakdown.discountApplied,
           isFixedRoute: calc.isFixedRoute,
           fixedRouteName: calc.fixedRouteName,
           customPricing: calc.customPricing,
@@ -477,6 +506,19 @@ ridesRouter.post('/estimate', async (req: Request, res: Response, next: NextFunc
     const finalOriginalFare = bestDriver ? bestDriver.originalFareAmount! : platformBaseFare;
     const finalDriverEntitlement = bestDriver ? (bestDriver.driverTotalEntitlement ?? bestDriver.originalFareAmount!) : defaultDriverEntitlement;
     const finalSubsidyAmount = bestDriver ? (bestDriver.platformSubsidyAmount ?? 0) : defaultPlatformSubsidyAmount;
+    const finalPickupFee = isDelivery ? 0 : (bestDriver?.pickupFee ?? 0);
+    const finalTripFareAmount = isDelivery
+      ? finalOriginalFare
+      : (bestDriver?.tripFareAmount ?? platformBaseFare);
+    const finalPickupDistanceKm = isDelivery ? 0 : (bestDriver?.pickupDistanceKm ?? 0);
+    const finalPickupDurationMinutes = isDelivery ? 0 : (bestDriver?.pickupDurationMinutes ?? 0);
+    const finalPickupFeeApplied = isDelivery ? false : Boolean(bestDriver?.pickupFeeApplied && finalPickupFee > 0);
+    const finalCommissionRate = isDelivery ? 0 : (bestDriver?.platformCommissionRate ?? 0);
+    const finalCommissionBase = isDelivery ? finalOriginalFare : (bestDriver?.platformCommissionBaseAmount ?? finalTripFareAmount);
+    const finalCommissionAmount = isDelivery ? 0 : (bestDriver?.platformCommissionAmount ?? 0);
+    const finalDiscountAmount = bestDriver
+      ? round2(Math.max(0, finalOriginalFare - finalFareAmount))
+      : defaultDiscountAmount;
 
     res.json({
       success: true,
@@ -486,13 +528,21 @@ ridesRouter.post('/estimate', async (req: Request, res: Response, next: NextFunc
         distanceKm,
         durationMinutes,
         fareAmount: finalFareAmount,
+        tripFareAmount: finalTripFareAmount,
+        pickupFee: finalPickupFee,
+        pickupDistanceKm: finalPickupDistanceKm,
+        pickupDurationMinutes: finalPickupDurationMinutes,
+        pickupFeeApplied: finalPickupFeeApplied,
         originalFareAmount: finalOriginalFare,
         passengerFareAmount: finalFareAmount,
         driverTotalEntitlement: finalDriverEntitlement,
         platformSubsidyAmount: finalSubsidyAmount,
         platformSubsidyStatus: finalSubsidyAmount > 0 ? 'PENDING_SETTLEMENT' : 'NONE',
-        discountAmount: defaultDiscountAmount,
-        discountApplied: defaultDiscountAmount > 0,
+        platformCommissionRate: finalCommissionRate,
+        platformCommissionBaseAmount: finalCommissionBase,
+        platformCommissionAmount: finalCommissionAmount,
+        discountAmount: finalDiscountAmount,
+        discountApplied: finalDiscountAmount > 0,
         discountPercentage: hasDiscount ? 5 : 0,
         referralDiscountApplied: hasReferralDiscount,
         referralDiscountAmount: hasReferralDiscount ? 5.00 : 0,
@@ -599,16 +649,29 @@ ridesRouter.post(['/request', '/'], async (req: Request, res: Response, next: Ne
       initialStatus = 'REQUESTED';
     }
 
-    let fare = 0;
+    let tripFare = 0;
+    let pickupFee = 0;
+    let pickupDistanceKm = 0;
+    let pickupDurationMinutes = 0;
+    let pickupFeeApplied = false;
+
     if (isDelivery) {
       const delivCalc = calculateDeliveryFeeForDriver(chosenDriver, distanceKm, 0, pricing);
-      fare = delivCalc.fare;
+      tripFare = delivCalc.fare;
     } else {
       // Calculate fare: if specific driver was chosen by passenger, use that driver's configured pricing!
       const calc = calculateFareForDriver(chosenDriver, origin, destination, distanceKm, durationMinutes, pricing);
-      fare = calc.fare;
+      tripFare = calc.fare;
       isFixedRoute = calc.isFixedRoute;
       fixedRouteName = calc.fixedRouteName;
+
+      if (chosenDriver) {
+        const pickupCalc = calculatePickupFeeForDriver(chosenDriver, origin, pricing, { serviceType: 'ride' });
+        pickupFee = pickupCalc.pickupFee;
+        pickupDistanceKm = pickupCalc.pickupDistanceKm;
+        pickupDurationMinutes = pickupCalc.pickupDurationMinutes;
+        pickupFeeApplied = pickupCalc.pickupFeeApplied;
+      }
     }
 
     const hasDiscount = Boolean(passenger.hasCriminalRecordCheck || passenger.criminalRecordStatus === 'VERIFIED');
@@ -626,28 +689,65 @@ ridesRouter.post(['/request', '/'], async (req: Request, res: Response, next: Ne
     }
     const canRedeemCredit = wantsCreditRedemption && !hasReferralDiscount && availableCredit >= 5.00;
 
-    const originalFare = fare;
+    let originalFare = tripFare;
     let discountAmount = 0;
-    if (hasDiscount) {
-      discountAmount += Math.round(originalFare * 0.05 * 100) / 100;
-    }
     let referralDiscountAmt = 0;
-    if (hasReferralDiscount) {
-      referralDiscountAmt = Math.min(5.00, Math.max(0, originalFare - discountAmount - 5.00));
-      discountAmount += referralDiscountAmt;
-    }
     let referralCreditAmt = 0;
-    if (canRedeemCredit) {
-      referralCreditAmt = Math.min(5.00, Math.max(0, originalFare - discountAmount - 5.00));
-      discountAmount += referralCreditAmt;
-    }
-    discountAmount = Math.round(discountAmount * 100) / 100;
-    const finalFare = Math.max(5.00, Math.round((originalFare - discountAmount) * 100) / 100);
-    const anyDiscountApplied = discountAmount > 0;
+    let finalFare = tripFare;
+    let anyDiscountApplied = false;
+    let platformSubsidyAmt = 0;
+    let platformSubsidyStatus: 'NONE' | 'PENDING_SETTLEMENT' = 'NONE';
+    let driverTotalEntitlement = tripFare;
+    let platformCommissionRate = 0;
+    let platformCommissionBaseAmount = tripFare;
+    let platformCommissionAmount = 0;
 
-    const platformSubsidyAmt = referralDiscountAmt + referralCreditAmt;
-    const platformSubsidyStatus = platformSubsidyAmt > 0 ? 'PENDING_SETTLEMENT' : 'NONE';
-    const driverTotalEntitlement = originalFare;
+    if (isDelivery) {
+      if (hasDiscount) {
+        discountAmount += Math.round(originalFare * 0.05 * 100) / 100;
+      }
+      if (hasReferralDiscount) {
+        referralDiscountAmt = Math.min(5.00, Math.max(0, originalFare - discountAmount - 5.00));
+        discountAmount += referralDiscountAmt;
+      }
+      if (canRedeemCredit) {
+        referralCreditAmt = Math.min(5.00, Math.max(0, originalFare - discountAmount - 5.00));
+        discountAmount += referralCreditAmt;
+      }
+      discountAmount = Math.round(discountAmount * 100) / 100;
+      finalFare = Math.max(5.00, Math.round((originalFare - discountAmount) * 100) / 100);
+      anyDiscountApplied = discountAmount > 0;
+      platformSubsidyAmt = referralDiscountAmt + referralCreditAmt;
+      platformSubsidyStatus = platformSubsidyAmt > 0 ? 'PENDING_SETTLEMENT' : 'NONE';
+      driverTotalEntitlement = originalFare;
+    } else {
+      const breakdown = composeRidePricingBreakdown({
+        tripFareAmount: tripFare,
+        pickupCalc: {
+          pickupFee,
+          pickupDistanceKm,
+          pickupDurationMinutes,
+          pickupFeeApplied,
+          gpsValid: Boolean(chosenDriver),
+        },
+        hasVerifiedDiscount: hasDiscount,
+        hasReferralDiscount,
+        referralCreditToApply: canRedeemCredit ? 5.00 : 0,
+        driver: chosenDriver,
+      });
+      originalFare = breakdown.originalFareAmount;
+      discountAmount = breakdown.discountAmount;
+      referralDiscountAmt = breakdown.referralDiscountAmount;
+      referralCreditAmt = breakdown.referralCreditAmount;
+      finalFare = breakdown.passengerTotal;
+      anyDiscountApplied = breakdown.discountApplied;
+      platformSubsidyAmt = breakdown.platformSubsidyAmount;
+      platformSubsidyStatus = breakdown.platformSubsidyStatus;
+      driverTotalEntitlement = breakdown.driverTotalEntitlement;
+      platformCommissionRate = breakdown.platformCommissionRate;
+      platformCommissionBaseAmount = breakdown.platformCommissionBaseAmount;
+      platformCommissionAmount = breakdown.platformCommissionAmount;
+    }
 
     const rideId = `ride-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
@@ -678,6 +778,18 @@ ridesRouter.post(['/request', '/'], async (req: Request, res: Response, next: Ne
       distanceKm,
       durationMinutes,
       fareAmount: finalFare,
+      ...(isDelivery
+        ? {}
+        : {
+            tripFareAmount: tripFare,
+            pickupFee,
+            pickupDistanceKm,
+            pickupDurationMinutes,
+            pickupFeeApplied,
+            platformCommissionRate,
+            platformCommissionBaseAmount,
+            platformCommissionAmount,
+          }),
       originalFareAmount: originalFare,
       passengerFareAmount: finalFare,
       driverTotalEntitlement,
@@ -815,6 +927,7 @@ ridesRouter.post('/:id/accept', async (req: Request, res: Response, next: NextFu
     }
 
     const now = new Date().toISOString();
+    let acceptedOffer: Awaited<ReturnType<typeof getRideOffer>> = null;
     if (config.testMode) {
       // Test-only compatibility for legacy lifecycle fixtures. Production always
       // requires the authenticated driver's active, targeted offer.
@@ -826,6 +939,7 @@ ridesRouter.post('/:id/accept', async (req: Request, res: Response, next: NextFu
         if (new Date(offer.expiresAt).getTime() <= Date.now()) {
           throw new AppError(ErrorCode.GONE, 'O tempo para aceitar esta oferta terminou.', 410);
         }
+        acceptedOffer = offer;
         await saveRideOffer({ ...offer, status: 'ACCEPTED', respondedAt: now });
       }
     } else {
@@ -839,11 +953,58 @@ ridesRouter.post('/:id/accept', async (req: Request, res: Response, next: NextFu
       if (new Date(offer.expiresAt).getTime() <= Date.now()) {
         throw new AppError(ErrorCode.GONE, 'O tempo para aceitar esta oferta terminou.', 410);
       }
+      acceptedOffer = offer;
       await saveRideOffer({ ...offer, status: 'ACCEPTED', respondedAt: now });
     }
+
+    let pricingPatch: Partial<Ride> = {};
+    if (requestedService !== 'delivery') {
+      if (acceptedOffer) {
+        pricingPatch = applyOfferPricingSnapshotToRide(ride, acceptedOffer, driver);
+      } else if (ride.driverId === driver.uid) {
+        // Pre-selected driver at request time: preserve existing pickupFee snapshot without double-counting
+        const baseTripFare = extractBaseTripFareFromRide(ride);
+        const commission = calculatePlatformCommission(driver, baseTripFare);
+        pricingPatch = {
+          platformCommissionRate: ride.platformCommissionRate ?? commission.platformCommissionRate,
+          platformCommissionBaseAmount: ride.platformCommissionBaseAmount ?? commission.platformCommissionBaseAmount,
+          platformCommissionAmount: ride.platformCommissionAmount ?? commission.platformCommissionAmount,
+        };
+      } else {
+        // Legacy test-mode accept without targeted offer: calculate pickupFee once cleanly
+        const platformPricing = await getPlatformPricing();
+        const baseTripFare = extractBaseTripFareFromRide(ride);
+        const basePassengerTripFare = extractDiscountedTripFareFromRide(ride);
+        const pickupCalc = calculatePickupFeeForDriver(driver, ride.origin, platformPricing, { serviceType: 'ride' });
+        const commission = calculatePlatformCommission(driver, baseTripFare);
+        const nextFare = round2(basePassengerTripFare + pickupCalc.pickupFee);
+        const nextOriginal =
+          ride.originalFareAmount !== undefined || pickupCalc.pickupFee > 0
+            ? round2(baseTripFare + pickupCalc.pickupFee)
+            : undefined;
+        pricingPatch = {
+          tripFareAmount: baseTripFare,
+          pickupFee: pickupCalc.pickupFee,
+          pickupDistanceKm: pickupCalc.pickupDistanceKm,
+          pickupDurationMinutes: pickupCalc.pickupDurationMinutes,
+          pickupFeeApplied: pickupCalc.pickupFeeApplied,
+          fareAmount: nextFare,
+          fareBrl: nextFare,
+          estimatedPrice: nextFare,
+          passengerFareAmount: nextFare,
+          ...(nextOriginal !== undefined ? { originalFareAmount: nextOriginal } : {}),
+          driverTotalEntitlement: round2(baseTripFare + pickupCalc.pickupFee),
+          platformCommissionRate: commission.platformCommissionRate,
+          platformCommissionBaseAmount: commission.platformCommissionBaseAmount,
+          platformCommissionAmount: commission.platformCommissionAmount,
+        };
+      }
+    }
+
     const pixInfo = getDriverPixInfo(driver);
     const updatedRide: Ride = {
       ...ride,
+      ...pricingPatch,
       driverId: driver.uid,
       driverName: driver.name,
       driverPhone: driver.whatsapp,
@@ -997,6 +1158,12 @@ ridesRouter.post('/:id/complete', async (req: Request, res: Response, next: Next
       receiptId = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const receiptNumber = `VCR-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
+      const isDeliveryReceipt = ride.serviceType === 'delivery';
+      const receiptPickupFee = isDeliveryReceipt ? 0 : round2(Math.max(0, ride.pickupFee ?? 0));
+      const receiptTripFareAmount = isDeliveryReceipt
+        ? (ride.originalFareAmount ?? ride.fareAmount)
+        : extractBaseTripFareFromRide(ride);
+
       receipt = {
         id: receiptId,
         rideId: ride.id,
@@ -1013,6 +1180,18 @@ ridesRouter.post('/:id/complete', async (req: Request, res: Response, next: Next
         distanceKm: ride.distanceKm,
         durationMinutes: ride.durationMinutes,
         fareAmount: ride.fareAmount,
+        ...(isDeliveryReceipt
+          ? {}
+          : {
+              tripFareAmount: receiptTripFareAmount,
+              pickupFee: receiptPickupFee,
+              pickupDistanceKm: ride.pickupDistanceKm ?? 0,
+              pickupDurationMinutes: ride.pickupDurationMinutes ?? 0,
+              pickupFeeApplied: Boolean(ride.pickupFeeApplied ?? (receiptPickupFee > 0)),
+              platformCommissionRate: ride.platformCommissionRate ?? 0,
+              platformCommissionBaseAmount: ride.platformCommissionBaseAmount ?? receiptTripFareAmount,
+              platformCommissionAmount: ride.platformCommissionAmount ?? 0,
+            }),
         originalFareAmount: ride.originalFareAmount,
         passengerFareAmount: ride.passengerFareAmount || ride.fareAmount,
         driverTotalEntitlement: ride.driverTotalEntitlement || (ride.originalFareAmount || ride.fareAmount),
@@ -1144,6 +1323,12 @@ export async function approveRidePaymentHandler(req: Request, res: Response, nex
       receiptId = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const receiptNumber = `VCR-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
+      const isDeliveryReceipt = ride.serviceType === 'delivery';
+      const receiptPickupFee = isDeliveryReceipt ? 0 : round2(Math.max(0, ride.pickupFee ?? 0));
+      const receiptTripFareAmount = isDeliveryReceipt
+        ? (ride.originalFareAmount ?? ride.fareAmount)
+        : extractBaseTripFareFromRide(ride);
+
       receipt = {
         id: receiptId,
         rideId: ride.id,
@@ -1160,6 +1345,18 @@ export async function approveRidePaymentHandler(req: Request, res: Response, nex
         distanceKm: ride.distanceKm,
         durationMinutes: ride.durationMinutes,
         fareAmount: ride.fareAmount,
+        ...(isDeliveryReceipt
+          ? {}
+          : {
+              tripFareAmount: receiptTripFareAmount,
+              pickupFee: receiptPickupFee,
+              pickupDistanceKm: ride.pickupDistanceKm ?? 0,
+              pickupDurationMinutes: ride.pickupDurationMinutes ?? 0,
+              pickupFeeApplied: Boolean(ride.pickupFeeApplied ?? (receiptPickupFee > 0)),
+              platformCommissionRate: ride.platformCommissionRate ?? 0,
+              platformCommissionBaseAmount: ride.platformCommissionBaseAmount ?? receiptTripFareAmount,
+              platformCommissionAmount: ride.platformCommissionAmount ?? 0,
+            }),
         originalFareAmount: ride.originalFareAmount,
         passengerFareAmount: ride.passengerFareAmount || ride.fareAmount,
         driverTotalEntitlement: ride.driverTotalEntitlement || (ride.originalFareAmount || ride.fareAmount),
@@ -1302,6 +1499,7 @@ ridesRouter.post('/:id/cancel', async (req: Request, res: Response, next: NextFu
 
       const redispatchedRide: Ride = {
         ...ride,
+        ...stripPickupFeeForRedispatch(ride),
         driverId: undefined,
         driverName: undefined,
         driverPhone: undefined,

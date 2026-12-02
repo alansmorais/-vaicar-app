@@ -135,9 +135,17 @@ export interface DriverRideOption {
   distanceToPickupKm: number;
   etaMinutes: number;
   fareAmount: number;
+  tripFareAmount?: number;
+  pickupFee?: number;
+  pickupDistanceKm?: number;
+  pickupDurationMinutes?: number;
+  pickupFeeApplied?: boolean;
   originalFareAmount?: number;
   driverTotalEntitlement?: number;
   platformSubsidyAmount?: number;
+  platformCommissionRate?: number;
+  platformCommissionBaseAmount?: number;
+  platformCommissionAmount?: number;
   discountApplied?: boolean;
   isFixedRoute?: boolean;
   fixedRouteName?: string;
@@ -237,12 +245,20 @@ export interface Ride {
   distanceKm: number;
   durationMinutes: number;
   fareAmount: number;
+  tripFareAmount?: number;
+  pickupFee?: number;
+  pickupDistanceKm?: number;
+  pickupDurationMinutes?: number;
+  pickupFeeApplied?: boolean;
   originalFareAmount?: number;
   passengerFareAmount?: number;
   driverTotalEntitlement?: number;
   platformSubsidyAmount?: number;
   platformSubsidyStatus?: 'NONE' | 'PENDING_SETTLEMENT' | 'SETTLED' | 'CANCELLED';
   platformSubsidySettledAt?: string;
+  platformCommissionRate?: number;
+  platformCommissionBaseAmount?: number;
+  platformCommissionAmount?: number;
   discountAmount?: number;
   discountApplied?: boolean;
   referralDiscountApplied?: boolean;
@@ -313,9 +329,17 @@ export interface RideOffer {
   respondedAt?: string;
   distanceKm: number;
   fareAmount: number;
+  tripFareAmount?: number;
+  pickupFee?: number;
+  pickupDistanceKm?: number;
+  pickupDurationMinutes?: number;
+  pickupFeeApplied?: boolean;
   originalFareAmount?: number;
   driverTotalEntitlement?: number;
   platformSubsidyAmount?: number;
+  platformCommissionRate?: number;
+  platformCommissionBaseAmount?: number;
+  platformCommissionAmount?: number;
   origin: LocationPoint;
   destination: LocationPoint;
   passengerName: string;
@@ -342,12 +366,20 @@ export interface Receipt {
   distanceKm: number;
   durationMinutes: number;
   fareAmount: number;
+  tripFareAmount?: number;
+  pickupFee?: number;
+  pickupDistanceKm?: number;
+  pickupDurationMinutes?: number;
+  pickupFeeApplied?: boolean;
   originalFareAmount?: number;
   passengerFareAmount?: number;
   driverTotalEntitlement?: number;
   platformSubsidyAmount?: number;
   platformSubsidyStatus?: 'NONE' | 'PENDING_SETTLEMENT' | 'SETTLED' | 'CANCELLED';
   platformSubsidySettledAt?: string;
+  platformCommissionRate?: number;
+  platformCommissionBaseAmount?: number;
+  platformCommissionAmount?: number;
   discountAmount?: number;
   discountApplied?: boolean;
   referralDiscountApplied?: boolean;
@@ -368,6 +400,13 @@ export interface PlatformPricingSettings {
   deliveryMinimumFee?: number; // e.g. R$ 10.00
   deliveryPerKmRate?: number;  // e.g. R$ 2.00
   deliveryWaitingPerMinuteRate?: number; // e.g. R$ 0.50
+  pickupFeeEnabled?: boolean;
+  pickupBaseFee?: number;
+  pickupPerKmRate?: number;
+  pickupPerMinuteRate?: number;
+  pickupFreeDistanceKm?: number;
+  pickupMinFee?: number;
+  pickupMaxFee?: number | null;
   updatedAt: string;
 }
 

@@ -634,6 +634,13 @@ adminRouter.patch('/pricing', async (req: Request, res: Response, next: NextFunc
       deliveryMinimumFee,
       deliveryPerKmRate,
       deliveryWaitingPerMinuteRate,
+      pickupFeeEnabled,
+      pickupBaseFee,
+      pickupPerKmRate,
+      pickupPerMinuteRate,
+      pickupFreeDistanceKm,
+      pickupMinFee,
+      pickupMaxFee,
     } = req.body;
 
     if (deliveryMinimumFee !== undefined && (isNaN(Number(deliveryMinimumFee)) || Number(deliveryMinimumFee) < 0)) {
@@ -645,6 +652,38 @@ adminRouter.patch('/pricing', async (req: Request, res: Response, next: NextFunc
     if (deliveryWaitingPerMinuteRate !== undefined && (isNaN(Number(deliveryWaitingPerMinuteRate)) || Number(deliveryWaitingPerMinuteRate) < 0)) {
       throw new AppError(ErrorCode.VALIDATION_ERROR, 'A taxa de espera da entrega na plataforma deve ser maior ou igual a zero.', 400);
     }
+    if (pickupFeeEnabled !== undefined && typeof pickupFeeEnabled !== 'boolean') {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'pickupFeeEnabled deve ser um valor booleano.', 400);
+    }
+
+    const numericPickupChecks: Array<[string, unknown, string]> = [
+      ['pickupBaseFee', pickupBaseFee, 'A taxa base de deslocamento deve ser maior ou igual a zero.'],
+      ['pickupPerKmRate', pickupPerKmRate, 'O valor por KM de deslocamento deve ser maior ou igual a zero.'],
+      ['pickupPerMinuteRate', pickupPerMinuteRate, 'O valor por minuto de deslocamento deve ser maior ou igual a zero.'],
+      ['pickupFreeDistanceKm', pickupFreeDistanceKm, 'A distância gratuita de deslocamento deve ser maior ou igual a zero.'],
+      ['pickupMinFee', pickupMinFee, 'O valor mínimo da taxa de deslocamento deve ser maior ou igual a zero.'],
+    ];
+    for (const [, val, message] of numericPickupChecks) {
+      if (val !== undefined && (!Number.isFinite(Number(val)) || Number(val) < 0)) {
+        throw new AppError(ErrorCode.VALIDATION_ERROR, message, 400);
+      }
+    }
+    if (pickupMaxFee !== undefined && pickupMaxFee !== null && (!Number.isFinite(Number(pickupMaxFee)) || Number(pickupMaxFee) < 0)) {
+      throw new AppError(ErrorCode.VALIDATION_ERROR, 'O valor máximo da taxa de deslocamento deve ser nulo ou maior ou igual a zero.', 400);
+    }
+
+    const currentPricing = await getPlatformPricing();
+    const effectivePickupMin = pickupMinFee !== undefined ? Number(pickupMinFee) : (currentPricing.pickupMinFee ?? 0);
+    const effectivePickupMax = pickupMaxFee !== undefined
+      ? (pickupMaxFee === null ? null : Number(pickupMaxFee))
+      : (currentPricing.pickupMaxFee ?? null);
+    if (effectivePickupMax !== null && effectivePickupMax < effectivePickupMin) {
+      throw new AppError(
+        ErrorCode.VALIDATION_ERROR,
+        'O valor máximo da taxa de deslocamento não pode ser menor que o valor mínimo configurado.',
+        400
+      );
+    }
 
     const updated = await updatePlatformPricing({
       ...(baseFare !== undefined ? { baseFare: Number(baseFare) } : {}),
@@ -655,6 +694,13 @@ adminRouter.patch('/pricing', async (req: Request, res: Response, next: NextFunc
       ...(deliveryMinimumFee !== undefined ? { deliveryMinimumFee: Number(deliveryMinimumFee) } : {}),
       ...(deliveryPerKmRate !== undefined ? { deliveryPerKmRate: Number(deliveryPerKmRate) } : {}),
       ...(deliveryWaitingPerMinuteRate !== undefined ? { deliveryWaitingPerMinuteRate: Number(deliveryWaitingPerMinuteRate) } : {}),
+      ...(pickupFeeEnabled !== undefined ? { pickupFeeEnabled } : {}),
+      ...(pickupBaseFee !== undefined ? { pickupBaseFee: Number(pickupBaseFee) } : {}),
+      ...(pickupPerKmRate !== undefined ? { pickupPerKmRate: Number(pickupPerKmRate) } : {}),
+      ...(pickupPerMinuteRate !== undefined ? { pickupPerMinuteRate: Number(pickupPerMinuteRate) } : {}),
+      ...(pickupFreeDistanceKm !== undefined ? { pickupFreeDistanceKm: Number(pickupFreeDistanceKm) } : {}),
+      ...(pickupMinFee !== undefined ? { pickupMinFee: Number(pickupMinFee) } : {}),
+      ...(pickupMaxFee !== undefined ? { pickupMaxFee: pickupMaxFee === null ? null : Number(pickupMaxFee) } : {}),
     });
 
     res.json({

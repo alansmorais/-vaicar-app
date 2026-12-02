@@ -1,4 +1,5 @@
 import { getFirebaseAdminFirestore } from './firebaseAdmin.js';
+import { config } from '../config/index.js';
 import {
   UserProfile,
   PassengerProfile,
@@ -31,6 +32,7 @@ const localStore: Record<string, Map<string, any>> = {
 
 // Default pricing settings for São Sebastião: R$ 10 base fixo + R$ 1,00/km + R$ 0,25/minuto (mínimo R$ 10)
 // Delivery defaults: R$ 10 mínimo + R$ 2,00/km + R$ 0,50/minuto espera
+// Pickup / displacement fee defaults come from safe backend config (0 unless configured via admin/env)
 const defaultSettings: PlatformPricingSettings = {
   baseFare: 10.00,
   perKmRate: 1.00,
@@ -40,6 +42,13 @@ const defaultSettings: PlatformPricingSettings = {
   deliveryMinimumFee: 10.00,
   deliveryPerKmRate: 2.00,
   deliveryWaitingPerMinuteRate: 0.50,
+  pickupFeeEnabled: config.pickupFee.enabled,
+  pickupBaseFee: config.pickupFee.baseFee,
+  pickupPerKmRate: config.pickupFee.perKmRate,
+  pickupPerMinuteRate: config.pickupFee.perMinuteRate,
+  pickupFreeDistanceKm: config.pickupFee.freeDistanceKm,
+  pickupMinFee: config.pickupFee.minFee,
+  pickupMaxFee: config.pickupFee.maxFee ?? null,
   updatedAt: new Date().toISOString(),
 };
 localStore.platformSettings.set('pricing', defaultSettings);
@@ -790,6 +799,20 @@ export async function getReceipt(receiptId: string): Promise<Receipt | null> {
   return localStore.receipts.get(receiptId) || null;
 }
 
+function mergePricingWithDefaults(data: Partial<PlatformPricingSettings>): PlatformPricingSettings {
+  return {
+    ...defaultSettings,
+    ...data,
+    pickupFeeEnabled: data.pickupFeeEnabled ?? defaultSettings.pickupFeeEnabled,
+    pickupBaseFee: data.pickupBaseFee ?? defaultSettings.pickupBaseFee,
+    pickupPerKmRate: data.pickupPerKmRate ?? defaultSettings.pickupPerKmRate,
+    pickupPerMinuteRate: data.pickupPerMinuteRate ?? defaultSettings.pickupPerMinuteRate,
+    pickupFreeDistanceKm: data.pickupFreeDistanceKm ?? defaultSettings.pickupFreeDistanceKm,
+    pickupMinFee: data.pickupMinFee ?? defaultSettings.pickupMinFee,
+    pickupMaxFee: data.pickupMaxFee !== undefined ? data.pickupMaxFee : defaultSettings.pickupMaxFee,
+  };
+}
+
 // --- Platform Settings ---
 export async function getPlatformPricing(): Promise<PlatformPricingSettings> {
   const db = getFirebaseAdminFirestore();
@@ -800,23 +823,24 @@ export async function getPlatformPricing(): Promise<PlatformPricingSettings> {
       if (data.baseFare === 7.00 || data.perKmRate === 3.50) {
         return updatePlatformPricing(defaultSettings);
       }
-      return data;
+      return mergePricingWithDefaults(data);
     }
   }
-  return localStore.platformSettings.get('pricing') || defaultSettings;
+  const local = localStore.platformSettings.get('pricing');
+  return local ? mergePricingWithDefaults(local) : { ...defaultSettings };
 }
 
 export async function updatePlatformPricing(settings: Partial<PlatformPricingSettings>): Promise<PlatformPricingSettings> {
   const current = await getPlatformPricing();
-  const updated: PlatformPricingSettings = {
+  const updated: PlatformPricingSettings = mergePricingWithDefaults({
     ...current,
     ...settings,
     updatedAt: new Date().toISOString(),
-  };
+  });
 
   const db = getFirebaseAdminFirestore();
   if (db) {
-    await db.collection('platformSettings').doc('pricing').set(updated);
+    await db.collection('platformSettings').doc('pricing').set(sanitizeFirestoreData(updated));
   }
   localStore.platformSettings.set('pricing', updated);
   return updated;
