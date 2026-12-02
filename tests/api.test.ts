@@ -3516,8 +3516,8 @@ describe('VaiCar Platform - API Automated Tests', () => {
       expect(res.status).toBe(200);
       expect(res.body.app).toBe('VaiCar Driver');
       expect(res.body.package).toBe('com.vaicar.driver');
-      expect(res.body.version).toBe('2.0.0-next');
-      expect(res.body.build).toBe(2);
+      expect(res.body.version).toBe('2.1.0-next');
+      expect(res.body.build).toBe(3);
       expect(res.body.sizeBytes).toBeGreaterThan(15_000_000);
       expect(res.body.downloadUrl).toBe('https://vaicar.app/downloads/vaicar-driver.apk');
     });

@@ -26,16 +26,16 @@ describe('VaiCar — APK Download Analytics & Delivery Waitlist Suite', () => {
   });
 
   describe('1. Physical APK Integrity & Hash Verification', () => {
-    it('confirms vaicar-driver.apk exists, has size 18543664 and matching SHA-256', () => {
+    it('confirms vaicar-driver.apk exists, has size 18641972 and matching SHA-256', () => {
       const apkPath = path.resolve(process.cwd(), 'public', 'downloads', 'vaicar-driver.apk');
       expect(fs.existsSync(apkPath)).toBe(true);
 
       const stat = fs.statSync(apkPath);
-      expect(stat.size).toBe(18543664);
+      expect(stat.size).toBe(18641972);
 
       const buffer = fs.readFileSync(apkPath);
       const hash = crypto.createHash('sha256').update(buffer).digest('hex').toUpperCase();
-      expect(hash).toBe('B8F0A58676BF2FD3362903CA26B8CDF54BE0FA033C072318D17E22569302B96F');
+      expect(hash).toBe('C4B88243A4B7D0D8D08D12598EB20823BA2AD3B8A892E0F4C70C20713B32B363');
     });
 
     it('confirms vaicar-passenger.apk exists, has size 18559984 and matching SHA-256', () => {
@@ -59,7 +59,7 @@ describe('VaiCar — APK Download Analytics & Delivery Waitlist Suite', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['content-type']).toBe('application/vnd.android.package-archive');
-      expect(res.headers['content-length']).toBe('18543664');
+      expect(res.headers['content-length']).toBe('18641972');
       expect(res.headers['content-disposition']).toContain('attachment; filename="vaicar-driver.apk"');
 
       // Verify counter was NOT incremented on HEAD
