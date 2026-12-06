@@ -37,6 +37,8 @@ import {
 import {
   sendPassengerRegistrationEmail,
   sendDriverRegistrationEmail,
+  sendAdminNewPassengerNotificationEmail,
+  sendAdminNewDriverNotificationEmail,
   sendPassengerPinEmail,
   sendDriverPinEmail,
   sendPasswordResetEmail,
@@ -217,13 +219,24 @@ authRouter.post('/register-passenger', async (req: Request, res: Response, next:
       await saveReferralRecord(validReferralRecord);
     }
 
-    // Send confirmation email asynchronously (database succeeded, email failure decoupled)
+    // Send confirmation email and admin notification in parallel (database succeeded, email failures decoupled)
     let emailStatus: 'SENT' | 'FAILED' = 'SENT';
-    try {
-      const emailRes = await sendPassengerRegistrationEmail(email, name);
-      if (!emailRes.success) emailStatus = 'FAILED';
-    } catch {
+    const [passengerMailResult, adminMailResult] = await Promise.allSettled([
+      sendPassengerRegistrationEmail(email, name),
+      sendAdminNewPassengerNotificationEmail(passengerProfile, {
+        isAlsoDriver: isDriverAlready,
+        isUpdate: Boolean(existingPassenger?.termsAccepted),
+      }),
+    ]);
+
+    if (passengerMailResult.status === 'rejected' || !passengerMailResult.value.success) {
       emailStatus = 'FAILED';
+    }
+    if (adminMailResult.status === 'rejected' || !adminMailResult.value.success) {
+      console.warn(
+        '[RegistrationNotification] Failed to notify admin of passenger registration:',
+        adminMailResult.status === 'rejected' ? adminMailResult.reason : adminMailResult.value
+      );
     }
 
     res.status(201).json({
@@ -320,6 +333,7 @@ authRouter.post('/register-driver', async (req: Request, res: Response, next: Ne
     const now = new Date().toISOString();
     const normalizedPhone = normalizeInternationalPhone(whatsapp);
 
+    const existingDriver = await getDriverProfile(effectiveUid);
     const isPassengerAlready = Boolean(dupEmail?.isPassenger || dupPhone?.isPassenger || (await getPassengerProfile(effectiveUid)));
     const isCourierMode = isBicycle || vehicle?.type === 'motorcycle' || professionalCategory.toLowerCase().includes('entregador');
 
@@ -388,11 +402,22 @@ authRouter.post('/register-driver', async (req: Request, res: Response, next: Ne
     await saveDriverProfile(driverProfile);
 
     let emailStatus: 'SENT' | 'FAILED' = 'SENT';
-    try {
-      const emailRes = await sendDriverRegistrationEmail(email, name);
-      if (!emailRes.success) emailStatus = 'FAILED';
-    } catch {
+    const [driverMailResult, adminMailResult] = await Promise.allSettled([
+      sendDriverRegistrationEmail(email, name),
+      sendAdminNewDriverNotificationEmail(driverProfile, {
+        isAlsoPassenger: isPassengerAlready,
+        isUpdate: Boolean(existingDriver),
+      }),
+    ]);
+
+    if (driverMailResult.status === 'rejected' || !driverMailResult.value.success) {
       emailStatus = 'FAILED';
+    }
+    if (adminMailResult.status === 'rejected' || !adminMailResult.value.success) {
+      console.warn(
+        '[RegistrationNotification] Failed to notify admin of driver registration:',
+        adminMailResult.status === 'rejected' ? adminMailResult.reason : adminMailResult.value
+      );
     }
 
     res.status(201).json({

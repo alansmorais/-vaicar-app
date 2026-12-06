@@ -26,6 +26,7 @@ export const config = {
     storageBucket: process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || 'gen-lang-client-0068493335.appspot.com',
   },
   jwtSecret: process.env.JWT_SECRET || process.env.SESSION_SECRET || 'vaicar-server-jwt-production-secret-2026-auth-prod',
+  publicUrl: (process.env.PUBLIC_URL || 'https://vaicar.app').replace(/\/+$/, ''),
   email: {
     appsScriptUrl: process.env.APPS_SCRIPT_URL,
     smtpHost: process.env.SMTP_HOST,
@@ -33,6 +34,7 @@ export const config = {
     smtpUser: process.env.SMTP_USER,
     smtpPass: process.env.SMTP_PASS,
     from: process.env.EMAIL_FROM || 'VaiCar Notificações <nao-responda@vaicar.app>',
+    adminNotificationEmails: process.env.ADMIN_NOTIFICATION_EMAILS || 'alanpkmorais@gmail.com',
   },
   googleMaps: {
     apiKey: process.env.GOOGLE_MAPS_KEY || process.env.VITE_GOOGLE_MAPS_KEY || '',

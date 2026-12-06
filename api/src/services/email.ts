@@ -1,6 +1,81 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config/index.js';
-import { Receipt } from '../../../shared/src/types.js';
+import { DriverProfile, PassengerProfile, Receipt } from '../../../shared/src/types.js';
+import { isValidEmail } from '../../../shared/src/validation.js';
+
+const DEFAULT_ADMIN_NOTIFICATION_EMAIL = 'alanpkmorais@gmail.com';
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSubjectText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+}
+
+function formatWhatsAppLink(phone?: string): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const internationalDigits = digits.length <= 11 ? `55${digits}` : digits;
+  return `https://wa.me/${internationalDigits}`;
+}
+
+function maskCpf(cpf?: string): string {
+  if (!cpf) return 'Não informado';
+  const digits = cpf.replace(/\D/g, '');
+  if (digits.length !== 11) return 'Não informado';
+  return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+}
+
+function formatBrazilDateTime(iso?: string): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return new Date().toLocaleString('pt-BR');
+  try {
+    return date.toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+  } catch {
+    return date.toLocaleString('pt-BR');
+  }
+}
+
+/**
+ * Resolves the list of admin recipient emails for new registration notifications.
+ * Controlled via ADMIN_NOTIFICATION_EMAILS (comma/semicolon separated).
+ * Set to "none" / "disabled" / "off" to explicitly disable notifications.
+ */
+export function getAdminNotificationEmails(): string[] {
+  const raw =
+    process.env.ADMIN_NOTIFICATION_EMAILS !== undefined
+      ? process.env.ADMIN_NOTIFICATION_EMAILS
+      : config.email.adminNotificationEmails;
+
+  if (!raw || !raw.trim()) {
+    return [DEFAULT_ADMIN_NOTIFICATION_EMAIL];
+  }
+
+  const normalizedRaw = raw.trim().toLowerCase();
+  if (['none', 'off', 'disabled', 'false'].includes(normalizedRaw)) {
+    return [];
+  }
+
+  const emails = raw
+    .split(/[,;]+/)
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => Boolean(entry) && isValidEmail(entry));
+
+  return Array.from(new Set(emails));
+}
 
 export interface EmailAttachment {
   filename: string;
@@ -390,5 +465,268 @@ export async function sendRideReceiptEmail(to: string, receipt: Receipt) {
     subject: `Recibo de Corrida VaiCar — R$ ${receipt.fareAmount.toFixed(2)}`,
     template: 'RIDE_RECEIPT',
     html,
+  });
+}
+
+export interface AdminNotificationResult {
+  success: boolean;
+  sent: number;
+  failed: number;
+  recipients: string[];
+  errors?: string[];
+}
+
+async function dispatchAdminNotification(params: {
+  subject: string;
+  template: string;
+  html: string;
+  text: string;
+}): Promise<AdminNotificationResult> {
+  const recipients = getAdminNotificationEmails();
+  if (recipients.length === 0) {
+    return { success: true, sent: 0, failed: 0, recipients: [] };
+  }
+
+  const settled = await Promise.allSettled(
+    recipients.map((to) =>
+      sendTransactionalEmail({
+        to,
+        subject: params.subject,
+        template: params.template,
+        html: params.html,
+        text: params.text,
+      })
+    )
+  );
+
+  let sent = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  for (const result of settled) {
+    if (result.status === 'fulfilled' && result.value.success) {
+      sent += 1;
+    } else {
+      failed += 1;
+      const errMsg =
+        result.status === 'rejected'
+          ? result.reason?.message || String(result.reason)
+          : result.value.error || 'Falha no envio';
+      errors.push(errMsg);
+    }
+  }
+
+  return {
+    success: sent > 0 && failed === 0,
+    sent,
+    failed,
+    recipients,
+    ...(errors.length > 0 ? { errors } : {}),
+  };
+}
+
+export async function sendAdminNewPassengerNotificationEmail(
+  passenger: Pick<
+    PassengerProfile,
+    'uid' | 'name' | 'email' | 'whatsapp' | 'hasCriminalRecordCheck' | 'referredByCode' | 'createdAt'
+  >,
+  options?: {
+    isAlsoDriver?: boolean;
+    isUpdate?: boolean;
+    isFirstAccessPin?: boolean;
+  }
+): Promise<AdminNotificationResult> {
+  const adminUrl = `${config.publicUrl}/admin`;
+  const cleanName = sanitizeSubjectText(passenger.name || 'Passageiro');
+  const whatsappUrl = formatWhatsAppLink(passenger.whatsapp);
+  const formattedDate = formatBrazilDateTime(passenger.createdAt);
+
+  const badgeText = options?.isFirstAccessPin
+    ? 'NOVO PASSAGEIRO (PRIMEIRO ACESSO PIN)'
+    : options?.isUpdate
+    ? 'CADASTRO DE PASSAGEIRO ATUALIZADO'
+    : 'NOVO PASSAGEIRO CADASTRADO';
+
+  const subject = options?.isFirstAccessPin
+    ? `[VaiCar] Novo Passageiro (Acesso PIN): ${cleanName}`
+    : options?.isUpdate
+    ? `[VaiCar] Passageiro Atualizou Cadastro: ${cleanName}`
+    : `[VaiCar] Novo Passageiro Cadastrado: ${cleanName}`;
+
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #16A34A; border-radius: 12px; background: #0F172A; color: #F8FAFC;">
+      <div style="display: inline-block; background: #14532D; color: #4ADE80; font-size: 11px; font-weight: bold; letter-spacing: 0.8px; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">
+        ${escapeHtml(badgeText)}
+      </div>
+      <h1 style="color: #22C55E; margin: 0 0 8px 0; font-size: 22px;">${escapeHtml(passenger.name || 'Passageiro')}</h1>
+      <p style="font-size: 14px; color: #94A3B8; margin-top: 0;">Um passageiro acabou de se registrar no VaiCar.</p>
+
+      <div style="background: #1E293B; padding: 18px; border-radius: 8px; margin: 20px 0;">
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>E-mail:</strong> ${escapeHtml(passenger.email)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>WhatsApp:</strong> ${escapeHtml(passenger.whatsapp || 'Não informado')}${
+          whatsappUrl
+            ? ` — <a href="${whatsappUrl}" style="color: #4ADE80; text-decoration: underline;">Abrir no WhatsApp</a>`
+            : ''
+        }</p>
+        ${
+          passenger.referredByCode
+            ? `<p style="margin: 6px 0; color: #E2E8F0;"><strong>Código de indicação usado:</strong> ${escapeHtml(passenger.referredByCode)}</p>`
+            : ''
+        }
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Antecedentes criminais:</strong> ${
+          passenger.hasCriminalRecordCheck ? 'Enviado / Verificado' : 'Não enviado'
+        }</p>
+        ${
+          options?.isAlsoDriver
+            ? `<p style="margin: 6px 0; color: #FACC15;"><strong>Observação:</strong> Este usuário já possui perfil de motorista no VaiCar.</p>`
+            : ''
+        }
+        <p style="margin: 6px 0; color: #94A3B8; font-size: 13px;"><strong>Data/Hora (BRT):</strong> ${escapeHtml(formattedDate)}</p>
+        <p style="margin: 6px 0; color: #64748B; font-size: 12px;"><strong>UID:</strong> ${escapeHtml(passenger.uid)}</p>
+      </div>
+
+      <div style="text-align: center; margin: 24px 0;">
+        <a href="${escapeHtml(adminUrl)}" style="display: inline-block; background: #16A34A; color: #FFFFFF; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px;">
+          Abrir Painel Admin VaiCar
+        </a>
+      </div>
+
+      <p style="color: #64748B; font-size: 12px; margin-bottom: 0;">Notificação automática do sistema VaiCar — São Sebastião / SP</p>
+    </div>
+  `;
+
+  const text = [
+    badgeText,
+    `Nome: ${passenger.name || 'Passageiro'}`,
+    `E-mail: ${passenger.email}`,
+    `WhatsApp: ${passenger.whatsapp || 'Não informado'}${whatsappUrl ? ` (${whatsappUrl})` : ''}`,
+    passenger.referredByCode ? `Código de indicação: ${passenger.referredByCode}` : null,
+    `Data/Hora (BRT): ${formattedDate}`,
+    `UID: ${passenger.uid}`,
+    `Painel Admin: ${adminUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return dispatchAdminNotification({
+    subject,
+    template: 'ADMIN_NEW_PASSENGER_REGISTRATION',
+    html,
+    text,
+  });
+}
+
+export async function sendAdminNewDriverNotificationEmail(
+  driver: DriverProfile,
+  options?: {
+    isAlsoPassenger?: boolean;
+    isUpdate?: boolean;
+  }
+): Promise<AdminNotificationResult> {
+  const adminUrl = `${config.publicUrl}/admin`;
+  const cleanName = sanitizeSubjectText(driver.name || 'Motorista');
+  const whatsappUrl = formatWhatsAppLink(driver.whatsapp);
+  const formattedDate = formatBrazilDateTime(driver.createdAt);
+  const maskedCpf = maskCpf(driver.cpf);
+
+  const planLabel =
+    driver.subscriptionPlan === 'weekly_percent_10'
+      ? 'Comissão Semanal (10%)'
+      : 'Mensalidade Fixa (R$ 100/mês)';
+
+  const servicesLabel = (driver.servicesOffered || ['ride'])
+    .map((s) => (s === 'delivery' ? 'Entregas' : 'Corridas'))
+    .join(' + ');
+
+  const isBicycle = driver.vehicle?.type === 'bicycle';
+  const vehicleSummary = driver.vehicle
+    ? isBicycle
+      ? `Bicicleta — ${driver.vehicle.brand} ${driver.vehicle.model} (${driver.vehicle.color})`
+      : `${driver.vehicle.brand} ${driver.vehicle.model} ${driver.vehicle.year} (${driver.vehicle.color}) — Placa: ${driver.vehicle.plate}`
+    : 'Não informado';
+
+  const zonesSummary =
+    Array.isArray(driver.operatingZones) && driver.operatingZones.length > 0
+      ? driver.operatingZones.join(', ')
+      : 'Não informadas';
+
+  const submittedDocs: string[] = [];
+  if (driver.photoUrl) submittedDocs.push('Selfie');
+  if (driver.cnhUrl) submittedDocs.push('Foto da CNH');
+  if (driver.crlvUrl) submittedDocs.push('CRLV');
+  if (driver.proofOfAddressUrl) submittedDocs.push('Comprovante de residência');
+  if (driver.criminalRecordUrl) submittedDocs.push('Antecedentes criminais');
+  const docsSummary = submittedDocs.length > 0 ? submittedDocs.join(', ') : 'Apenas dados básicos';
+
+  const badgeText = options?.isUpdate
+    ? 'CADASTRO DE MOTORISTA ATUALIZADO'
+    : 'NOVO MOTORISTA AGUARDANDO APROVAÇÃO';
+
+  const subject = options?.isUpdate
+    ? `[VaiCar] Motorista Atualizou Cadastro: ${cleanName}`
+    : `[VaiCar] Novo Motorista Aguardando Aprovação: ${cleanName}`;
+
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #F59E0B; border-radius: 12px; background: #0F172A; color: #F8FAFC;">
+      <div style="display: inline-block; background: #78350F; color: #FDE68A; font-size: 11px; font-weight: bold; letter-spacing: 0.8px; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">
+        ${escapeHtml(badgeText)}
+      </div>
+      <h1 style="color: #22C55E; margin: 0 0 8px 0; font-size: 22px;">${escapeHtml(driver.name)}</h1>
+      <p style="font-size: 14px; color: #FACC15; margin-top: 0; font-weight: bold;">Status atual: Aguardando Aprovação (${escapeHtml(driver.status)})</p>
+
+      <div style="background: #1E293B; padding: 18px; border-radius: 8px; margin: 20px 0;">
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>E-mail:</strong> ${escapeHtml(driver.email)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>WhatsApp:</strong> ${escapeHtml(driver.whatsapp || 'Não informado')}${
+          whatsappUrl
+            ? ` — <a href="${whatsappUrl}" style="color: #4ADE80; text-decoration: underline;">Abrir no WhatsApp</a>`
+            : ''
+        }</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>CPF (parcial):</strong> ${escapeHtml(maskedCpf)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Categoria:</strong> ${escapeHtml(driver.professionalCategory)} (${escapeHtml(servicesLabel)})</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Veículo:</strong> ${escapeHtml(vehicleSummary)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Plano escolhido:</strong> ${escapeHtml(planLabel)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Regiões de atuação:</strong> ${escapeHtml(zonesSummary)}</p>
+        <p style="margin: 6px 0; color: #E2E8F0;"><strong>Documentos enviados:</strong> ${escapeHtml(docsSummary)}</p>
+        ${
+          options?.isAlsoPassenger
+            ? `<p style="margin: 6px 0; color: #4ADE80;"><strong>Observação:</strong> Este usuário já possui perfil de passageiro no VaiCar.</p>`
+            : ''
+        }
+        <p style="margin: 6px 0; color: #94A3B8; font-size: 13px;"><strong>Data/Hora (BRT):</strong> ${escapeHtml(formattedDate)}</p>
+        <p style="margin: 6px 0; color: #64748B; font-size: 12px;"><strong>UID:</strong> ${escapeHtml(driver.uid)}</p>
+      </div>
+
+      <div style="text-align: center; margin: 24px 0;">
+        <a href="${escapeHtml(adminUrl)}" style="display: inline-block; background: #16A34A; color: #FFFFFF; font-weight: bold; text-decoration: none; padding: 12px 24px; border-radius: 8px;">
+          Revisar e Aprovar no Painel Admin
+        </a>
+      </div>
+
+      <p style="color: #64748B; font-size: 12px; margin-bottom: 0;">Notificação automática do sistema VaiCar — São Sebastião / SP</p>
+    </div>
+  `;
+
+  const text = [
+    badgeText,
+    `Nome: ${driver.name}`,
+    `Status: ${driver.status}`,
+    `E-mail: ${driver.email}`,
+    `WhatsApp: ${driver.whatsapp || 'Não informado'}${whatsappUrl ? ` (${whatsappUrl})` : ''}`,
+    `CPF (parcial): ${maskedCpf}`,
+    `Categoria: ${driver.professionalCategory} (${servicesLabel})`,
+    `Veículo: ${vehicleSummary}`,
+    `Plano: ${planLabel}`,
+    `Regiões: ${zonesSummary}`,
+    `Documentos enviados: ${docsSummary}`,
+    `Data/Hora (BRT): ${formattedDate}`,
+    `UID: ${driver.uid}`,
+    `Revisar no Painel Admin: ${adminUrl}`,
+  ].join('\n');
+
+  return dispatchAdminNotification({
+    subject,
+    template: 'ADMIN_NEW_DRIVER_REGISTRATION',
+    html,
+    text,
   });
 }

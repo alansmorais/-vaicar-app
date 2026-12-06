@@ -24,8 +24,8 @@ import {
   verifyPendingPin,
   getPassengerReferralSummary,
 } from '../services/firestore.js';
-import { sendPassengerPinEmail } from '../services/email.js';
-import { isValidWhatsApp, isValidPhotoData } from '../../../shared/src/validation.js';
+import { sendPassengerPinEmail, sendAdminNewPassengerNotificationEmail } from '../services/email.js';
+import { isValidEmail, isValidWhatsApp, isValidPhotoData } from '../../../shared/src/validation.js';
 
 export const passengersRouter = Router();
 
@@ -71,6 +71,7 @@ passengersRouter.post('/auth', async (req: Request, res: Response, next: NextFun
       ? await findUserByWhatsApp(cleanPhone)
       : null;
 
+    let autoProvisionedPassenger: any = null;
     if (!passenger && !user) {
       if (!password && !providedCode && normalizedEmail) {
         // Auto-provision initial passenger profile so first-access PIN can be generated and sent
@@ -86,6 +87,7 @@ passengersRouter.post('/auth', async (req: Request, res: Response, next: NextFun
         };
         await savePassengerProfile(initialPassenger as any);
         passenger = initialPassenger as any;
+        autoProvisionedPassenger = initialPassenger;
       } else {
         throw new AppError(ErrorCode.NOT_FOUND, 'Nenhum cadastro de passageiro encontrado com estes dados.', 404);
       }
@@ -203,7 +205,31 @@ passengersRouter.post('/auth', async (req: Request, res: Response, next: NextFun
     const generatedPin = crypto.randomInt(100000, 1000000).toString();
     await savePendingPin(pinKey, generatedPin, 15);
 
-    const emailRes = await sendPassengerPinEmail(pinKey, generatedPin);
+    const pinPromise = sendPassengerPinEmail(pinKey, generatedPin);
+    const adminNotifyPromise =
+      autoProvisionedPassenger && isValidEmail(pinKey)
+        ? sendAdminNewPassengerNotificationEmail(autoProvisionedPassenger, { isFirstAccessPin: true })
+        : null;
+
+    const [pinMailResult, adminNotifyResult] = await Promise.allSettled([
+      pinPromise,
+      ...(adminNotifyPromise ? [adminNotifyPromise] : []),
+    ]);
+
+    const emailRes =
+      pinMailResult.status === 'fulfilled'
+        ? pinMailResult.value
+        : { success: false, error: 'Falha ao enviar PIN.' };
+
+    if (
+      adminNotifyResult &&
+      (adminNotifyResult.status === 'rejected' || !adminNotifyResult.value.success)
+    ) {
+      console.warn(
+        '[RegistrationNotification] Failed to notify admin of first-access passenger:',
+        adminNotifyResult.status === 'rejected' ? adminNotifyResult.reason : adminNotifyResult.value
+      );
+    }
 
     return res.json({
       success: true,
